@@ -1,0 +1,42 @@
+# Supabase CLI config for local development (`npx supabase start`). Unlisted settings use CLI defaults.
+project_id = "kinetrix"
+
+[api]
+port = 54321
+
+[db]
+port = 54322
+major_version = 17
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[studio]
+port = 54323
+
+[auth]
+site_url = "http://localhost:5173"
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+additional_redirect_urls = ["http://localhost:5173"]
+minimum_password_length = 10
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true # verified email required (local mail goes to Mailpit, http://127.0.0.1:54324)
+max_frequency = "30s"
+
+[auth.email.template.confirmation]
+subject = "Confirm your Kinetrix account"
+content_path = "./supabase/templates/confirm.html"
+
+[auth.email.template.recovery]
+subject = "Reset your Kinetrix password"
+content_path = "./supabase/templates/recovery.html"
+
+[functions.quiz]
+verify_jwt = true
+
+[functions.compose-daily]
+verify_jwt = false # called by pg_cron; protected by x-cron-secret

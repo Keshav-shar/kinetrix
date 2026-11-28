@@ -1,0 +1,64 @@
+[
+  {
+    "id": "wiki-tides-01",
+    "game": "wiki-recall",
+    "system": "ltm",
+    "tier": "A",
+    "level": 2,
+    "title": "How tides work",
+    "estSec": 360,
+    "source": "Kinetrix original summary of standard physics",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "hideOnContinue": true,
+      "text": "Tides are the regular rise and fall of the sea. They happen mainly because the Moon's gravity pulls on Earth unevenly. The side of Earth facing the Moon is pulled a little more strongly than Earth's centre, and the far side is pulled a little less. This difference stretches the oceans into two bulges: one facing the Moon and one on the opposite side.\n\nAs Earth spins, a coastline passes through both bulges, so most places see two high tides and two low tides roughly every 24 hours and 50 minutes. The extra 50 minutes comes from the Moon moving along its orbit while Earth turns.\n\nThe Sun also raises tides, but they are a little under half as strong as the Moon's because the Sun is so much farther away. When the Sun, Moon and Earth line up, at new and full moon, their effects add together and make larger 'spring' tides. When they are at right angles, at the quarter moons, the effects partly cancel and make smaller 'neap' tides. Local coastline shape can make the tidal range far larger or smaller than average."
+    },
+    "parts": [
+      { "ui": "choice", "q": "What mainly causes tides?", "options": ["The Moon's gravity pulling unevenly across Earth", "Wind pushing water towards the shore", "Earth's rotation on its own", "Seasonal changes in sea temperature"], "key": { "t": "one", "a": 0 } },
+      { "ui": "choice", "q": "Why are high tides about 50 minutes later each day?", "options": ["The Moon moves along its orbit while Earth turns", "Earth's spin is slowing down each day", "The Sun's pull delays them", "Coastlines slow the water"], "key": { "t": "one", "a": 0 } },
+      { "ui": "multi", "q": "Which statements does the passage support?", "options": ["There is a tidal bulge on the side facing away from the Moon", "Spring tides happen at new and full moon", "The Sun's tidal effect is stronger than the Moon's", "Neap tides happen when Sun and Moon are at right angles", "Spring tides only happen in spring"], "key": { "t": "set", "a": [0, 1, 3] } },
+      { "ui": "order", "q": "Put the explanation in the passage's order.", "segments": ["Gravity differs across Earth", "Two bulges form", "Earth spins through both bulges", "Sun and Moon alignment changes the size of tides"], "key": { "t": "order", "a": [0, 1, 2, 3] } }
+    ]
+  },
+  {
+    "id": "wiki-vaccines-01",
+    "game": "wiki-recall",
+    "system": "ltm",
+    "tier": "A",
+    "level": 2,
+    "title": "How vaccines train the immune system",
+    "estSec": 360,
+    "source": "Kinetrix original summary of standard immunology",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "hideOnContinue": true,
+      "text": "A vaccine prepares the immune system to recognise a germ before a real infection happens. It does this by showing the body a harmless version or piece of the germ. Depending on the vaccine, this might be a weakened or inactivated germ, a single protein from its surface, or genetic instructions that let the body's own cells briefly make that protein.\n\nThe immune system treats this material as a sign of danger. Some white blood cells, called B cells, begin making antibodies that can stick to the germ and help neutralise it. T cells help coordinate the response and can destroy infected cells. After the response, some of these cells become long-lived memory cells.\n\nIf the real germ arrives later, memory cells recognise it quickly and the response is faster and stronger than the first time. That is why a vaccinated person often avoids serious illness. Some vaccines need booster doses because memory fades over time or because the germ changes. When enough people in a community are immune, a germ spreads less easily, which also protects people who cannot be vaccinated."
+    },
+    "parts": [
+      { "ui": "choice", "q": "What does a vaccine show the body?", "options": ["A harmless version or piece of the germ", "A full-strength infection", "Ready-made memory cells from a donor", "Only antibiotics"], "key": { "t": "one", "a": 0 } },
+      { "ui": "choice", "q": "Which cells make antibodies, according to the passage?", "options": ["B cells", "T cells", "Red blood cells", "Nerve cells"], "key": { "t": "one", "a": 0 } },
+      { "ui": "multi", "q": "Which reasons for booster doses does the passage give?", "options": ["Memory fades over time", "The germ changes", "Vaccines expire inside the body", "Memory cells attack the vaccine"], "key": { "t": "set", "a": [0, 1] } },
+      { "ui": "choice", "q": "How does community immunity protect people who cannot be vaccinated?", "options": ["The germ spreads less easily", "Their memory cells copy other people's", "Antibodies pass between neighbours", "It doesn't; the passage says it only protects the vaccinated"], "key": { "t": "one", "a": 0 } }
+    ]
+  },
+  {
+    "id": "wiki-sky-blue-01",
+    "game": "wiki-recall",
+    "system": "ltm",
+    "tier": "A",
+    "level": 1,
+    "title": "Why the sky is blue",
+    "estSec": 300,
+    "source": "Kinetrix original summary of standard physics",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "hideOnContinue": true,
+      "text": "Sunlight looks white, but it is a mix of all visible colours. When it enters the atmosphere, it meets gas molecules that are much smaller than the wavelength of light. These molecules scatter light in all directions, and they scatter shorter wavelengths much more strongly than longer ones. This effect is called Rayleigh scattering.\n\nBlue light has a shorter wavelength than red light, so it is scattered far more. Scattered blue light reaches our eyes from every part of the sky, which makes the whole sky look blue. Violet light is scattered even more than blue, but sunlight contains less violet, some is absorbed high in the atmosphere, and our eyes are less sensitive to it.\n\nAt sunrise and sunset, sunlight travels through much more air before reaching us. Most of the blue is scattered out of the direct beam along the way, leaving the reds and oranges. Clouds look white because their water droplets are large compared with the wavelength of light, so they scatter all colours about equally."
+    },
+    "parts": [
+      { "ui": "choice", "q": "Why is blue light scattered more than red light?", "options": ["It has a shorter wavelength", "It is brighter in sunlight", "Air molecules are blue", "It travels faster"], "key": { "t": "one", "a": 0 } },
+      { "ui": "multi", "q": "Which reasons does the passage give for the sky not looking violet?", "options": ["Sunlight contains less violet", "Some violet is absorbed high in the atmosphere", "Our eyes are less sensitive to violet", "Violet is scattered less than blue"], "key": { "t": "set", "a": [0, 1, 2] } },
+      { "ui": "choice", "q": "Why do clouds look white?", "options": ["Their droplets are large, so they scatter all colours about equally", "They reflect only blue light", "They absorb red light", "They contain white dust"], "key": { "t": "one", "a": 0 } }
+    ]
+  }
+]

@@ -1,0 +1,565 @@
+[
+  {
+    "id": "teach-vaccines-01",
+    "game": "teach-back",
+    "system": "language",
+    "tier": "A",
+    "level": 2,
+    "title": "Explain vaccines to a 12-year-old",
+    "estSec": 300,
+    "source": "Kinetrix original",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "text": "Key idea: a vaccine shows the immune system a harmless version or piece of a germ, so the body builds memory cells and can respond faster if the real germ arrives later."
+    },
+    "parts": [
+      {
+        "ui": "choice",
+        "q": "Which explanation suits a 12-year-old and stays accurate?",
+        "options": [
+          "It's like a practice drill: your body sees a harmless 'wanted poster' of the germ, learns it, and remembers it, so it can react fast if the real germ shows up.",
+          "A vaccine kills every germ in your body for life.",
+          "Vaccines work by giving you the full illness in a mild way every time.",
+          "The vaccine trains your blood to become stronger muscles."
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      },
+      {
+        "ui": "choice",
+        "q": "Which new example fits the idea best?",
+        "options": [
+          "A goalkeeper studies videos of a striker's penalties before the match, so they react faster in the game.",
+          "A goalkeeper wears gloves so the ball doesn't hurt.",
+          "A goalkeeper stays in bed so they never meet the striker.",
+          "A goalkeeper eats more to grow taller."
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      },
+      {
+        "ui": "choice",
+        "q": "Which statement in an explanation would be an error?",
+        "options": [
+          "'Vaccines mean you can never catch anything again.'",
+          "'Some vaccines need boosters.'",
+          "'Memory cells help the body respond faster.'",
+          "'The vaccine shows a harmless piece of the germ.'"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "argmap-remote-01",
+    "game": "argument-map",
+    "system": "language",
+    "tier": "A",
+    "level": 2,
+    "title": "Should the office go fully remote?",
+    "estSec": 300,
+    "source": "Kinetrix original opinion piece",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "parts": [
+      {
+        "ui": "tag",
+        "q": "Tag each sentence of this opinion piece.",
+        "tags": [
+          "Claim",
+          "Evidence",
+          "Hidden assumption",
+          "Strongest objection"
+        ],
+        "segments": [
+          "Our team should go fully remote next quarter.",
+          "In last year's six-month trial, tickets closed per week rose 12% and sick days fell by a third.",
+          "What worked for one support team during a calm half-year will work for every team all year.",
+          "New hires on remote teams took twice as long to reach full speed in the same trial."
+        ],
+        "key": {
+          "t": "tags",
+          "a": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      {
+        "ui": "choice",
+        "q": "Which extra evidence would best test the hidden assumption?",
+        "options": [
+          "Results from a second team over a busy period",
+          "A survey of who likes working from home",
+          "The cost of office rent",
+          "A list of remote-work tools"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "argmap-bikes-01",
+    "game": "argument-map",
+    "system": "language",
+    "tier": "A",
+    "level": 3,
+    "title": "Bike lanes on Main Street",
+    "estSec": 300,
+    "source": "Kinetrix original opinion piece",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "parts": [
+      {
+        "ui": "tag",
+        "q": "Tag each sentence.",
+        "tags": [
+          "Claim",
+          "Evidence",
+          "Hidden assumption",
+          "Strongest objection"
+        ],
+        "segments": [
+          "Shop owners worry that losing parking will cut their sales.",
+          "The city should replace Main Street parking with protected bike lanes.",
+          "Most shoppers who would stop coming by car will come by bike or on foot instead.",
+          "After a similar change on Elm Street, collisions fell 40% and footfall rose 8% within a year."
+        ],
+        "key": {
+          "t": "tags",
+          "a": [
+            3,
+            0,
+            2,
+            1
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "study-coffee-01",
+    "game": "study-judge",
+    "system": "judgment",
+    "tier": "A",
+    "level": 1,
+    "title": "Coffee and test scores",
+    "estSec": 180,
+    "source": "Kinetrix original",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "text": "\"Coffee drinkers score higher on exams, so coffee raises scores.\""
+    },
+    "parts": [
+      {
+        "ui": "choice",
+        "q": "Which is the strongest alternative explanation?",
+        "options": [
+          "Students who study late into the night drink more coffee and also study more",
+          "Coffee is brown",
+          "Exams are harder in winter",
+          "Some students dislike tea"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      },
+      {
+        "ui": "choice",
+        "q": "Which test would best check whether coffee itself helps?",
+        "options": [
+          "Randomly give similar students caffeinated or decaf coffee before the same test, without telling them which",
+          "Ask students whether they think coffee helps",
+          "Compare coffee prices with grades by country",
+          "Survey the top student about their habits"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "study-app-01",
+    "game": "study-judge",
+    "system": "judgment",
+    "tier": "A",
+    "level": 2,
+    "title": "Meditation app and stress",
+    "estSec": 180,
+    "source": "Kinetrix original",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "text": "\"Users who kept our meditation app for 3 months reported 30% less stress than when they started, so the app reduces stress.\""
+    },
+    "parts": [
+      {
+        "ui": "choice",
+        "q": "Which is the biggest problem with this conclusion?",
+        "options": [
+          "People whose stress fell were more likely to keep using the app, and stress often falls after a peak anyway",
+          "Three months is too long",
+          "Stress can't be measured",
+          "Apps are always biased"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      },
+      {
+        "ui": "choice",
+        "q": "Best test?",
+        "options": [
+          "Randomly assign new users to the app or a waitlist, and measure stress in everyone, including people who quit",
+          "Measure only the happiest users",
+          "Ask the app's designers",
+          "Compare stress across countries"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "qmaker-tides-01",
+    "game": "question-maker",
+    "system": "language",
+    "tier": "B",
+    "level": 2,
+    "title": "Classify the questions",
+    "estSec": 180,
+    "source": "Kinetrix original",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "text": "Topic: tides (Moon's uneven pull, two bulges, spring and neap tides)."
+    },
+    "parts": [
+      {
+        "ui": "tag",
+        "q": "Which type is each question?",
+        "tags": [
+          "Fact",
+          "Cause",
+          "Comparison",
+          "Limit",
+          "Application"
+        ],
+        "segments": [
+          "When should a harbour schedule a deep-hulled ship's arrival?",
+          "How many high tides do most coasts get per day?",
+          "Where would the two-bulge model fail to predict local tides well?",
+          "Why is there a bulge on the side facing away from the Moon?",
+          "How do spring tides differ from neap tides?"
+        ],
+        "key": {
+          "t": "tags",
+          "a": [
+            4,
+            0,
+            3,
+            1,
+            2
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "compress-refund-01",
+    "game": "precise-compression",
+    "system": "language",
+    "tier": "C",
+    "level": 2,
+    "title": "Refund policy",
+    "estSec": 150,
+    "source": "Kinetrix original",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "text": "Customers who are unhappy with a purchase can usually ask for their money back. We are happy to help in most cases. To qualify, the request must reach us within 30 days of delivery, and the item has to be unused and in its original packaging. Items bought in the clearance section are a special case and cannot be refunded, though they can still be exchanged for a different size or colour if stock allows. Refunds go back to the original payment method and normally arrive within five working days after we receive the returned item."
+    },
+    "parts": [
+      {
+        "ui": "choice",
+        "q": "Which 15-word summary keeps every condition that matters?",
+        "options": [
+          "Refund within 30 days if unused and packaged; clearance items: exchange only, no refund.",
+          "Unhappy customers can always get their money back within five working days.",
+          "Refunds take five days and go to your card.",
+          "Clearance items can be refunded within 30 days if unused."
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "design-shortener-01",
+    "game": "design-limits",
+    "system": "judgment",
+    "tier": "B",
+    "level": 3,
+    "title": "Link shortener under 100× reads",
+    "estSec": 300,
+    "source": "Kinetrix original",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "text": "A link shortener stores short code → long URL in one database. Writes: 50 per second. Reads (redirects): 2,000 per second. New limit: reads grow 100 times to 200,000 per second; writes stay the same. Redirects must stay under 50 ms."
+    },
+    "parts": [
+      {
+        "ui": "multi",
+        "q": "Which changes address the new limit well?",
+        "options": [
+          "Cache popular codes in memory near the servers",
+          "Add read replicas of the database",
+          "Serve redirects from a CDN edge with a short cache time",
+          "Make codes longer",
+          "Shard the write path across 50 databases first"
+        ],
+        "key": {
+          "t": "set",
+          "a": [
+            0,
+            1,
+            2
+          ]
+        }
+      },
+      {
+        "ui": "choice",
+        "q": "What is the main trade-off of caching redirects?",
+        "options": [
+          "An edited or deleted link may keep redirecting until the cache expires",
+          "Writes become slower",
+          "Codes collide more often",
+          "URLs get longer"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "fermi-baths-01",
+    "game": "fermi-dossier",
+    "system": "number",
+    "tier": "B",
+    "level": 2,
+    "title": "Bath water in a small town",
+    "estSec": 300,
+    "source": "Kinetrix original (CLAUDE.md example)",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "text": "Fictional town of 10,000 people. Assume one person in three takes baths, two baths a week each; everyone else showers. A bath uses about 150 litres. Estimate the yearly water used for baths."
+    },
+    "parts": [
+      {
+        "ui": "numeric",
+        "q": "Yearly bath water, in millions of litres?",
+        "unit": "million litres",
+        "key": {
+          "t": "num",
+          "a": 52,
+          "lo": 40,
+          "hi": 65
+        }
+      },
+      {
+        "ui": "choice",
+        "q": "If baths used 300 litres instead, the estimate would…",
+        "options": [
+          "Double",
+          "Rise by 150 million litres",
+          "Stay the same",
+          "Halve"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "sunk-approach-01",
+    "game": "sunk-cost",
+    "system": "judgment",
+    "tier": "B",
+    "level": 1,
+    "title": "Twenty hours in",
+    "estSec": 120,
+    "source": "Kinetrix original (CLAUDE.md example)",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "text": "You have spent 20 hours on approach X, which needs 15 more hours. A new approach Y needs 8 hours from scratch. Both give equal results with equal risk."
+    },
+    "parts": [
+      {
+        "ui": "choice",
+        "q": "Which do you choose?",
+        "options": [
+          "Approach Y",
+          "Approach X"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      },
+      {
+        "ui": "choice",
+        "q": "What should the decision compare?",
+        "options": [
+          "Future costs only: 15 hours vs 8 hours",
+          "Total hours: 35 vs 8",
+          "The 20 hours already spent",
+          "Which approach you thought of first"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "premortem-launch-01",
+    "game": "pre-mortem",
+    "system": "judgment",
+    "tier": "A",
+    "level": 2,
+    "title": "Launch failed: why?",
+    "estSec": 240,
+    "source": "Kinetrix original",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "text": "Plan: launch a new booking app in 6 weeks with a team of 3. Imagine it is week 8 and the launch failed."
+    },
+    "parts": [
+      {
+        "ui": "multi",
+        "q": "Which are early warning signs you could watch for in weeks 1–4?",
+        "options": [
+          "Payment integration still untested by week 3",
+          "Beta testers not recruited by week 4",
+          "The logo colour changed",
+          "One developer is the only person who understands the booking engine",
+          "The office coffee machine broke"
+        ],
+        "key": {
+          "t": "set",
+          "a": [
+            0,
+            1,
+            3
+          ]
+        }
+      },
+      {
+        "ui": "choice",
+        "q": "Which single prevention reduces the most risk?",
+        "options": [
+          "Test payments end to end in week 2 with a fallback provider ready",
+          "Pick the logo earlier",
+          "Add more features to impress users",
+          "Delay all testing until week 6"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "clue-buy-01",
+    "game": "buy-the-clue",
+    "system": "judgment",
+    "tier": "A",
+    "level": 2,
+    "title": "Buy the log line?",
+    "estSec": 150,
+    "source": "Kinetrix original",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "text": "Two causes fit an outage: A (70% likely) or B (30%). A wrong diagnosis costs 20 points. One more log line costs 5 points and tells you for certain which cause it is."
+    },
+    "parts": [
+      {
+        "ui": "choice",
+        "q": "Best move?",
+        "options": [
+          "Buy the clue",
+          "Diagnose A now"
+        ],
+        "key": {
+          "t": "one",
+          "a": 0
+        }
+      },
+      {
+        "ui": "numeric",
+        "q": "Expected cost of diagnosing A now, in points?",
+        "key": {
+          "t": "num",
+          "a": 6
+        }
+      }
+    ]
+  },
+  {
+    "id": "clue-skip-01",
+    "game": "buy-the-clue",
+    "system": "judgment",
+    "tier": "A",
+    "level": 3,
+    "title": "Is this clue worth it?",
+    "estSec": 150,
+    "source": "Kinetrix original",
+    "licence": "CC BY 4.0 (Kinetrix original)",
+    "stage": {
+      "text": "Two causes fit: A (90% likely) or B (10%). A wrong diagnosis costs 30 points. A clue costs 8 points and reveals the cause for certain."
+    },
+    "parts": [
+      {
+        "ui": "choice",
+        "q": "Best move?",
+        "options": [
+          "Buy the clue",
+          "Diagnose A now"
+        ],
+        "key": {
+          "t": "one",
+          "a": 1
+        }
+      },
+      {
+        "ui": "numeric",
+        "q": "Expected cost of diagnosing A now, in points?",
+        "key": {
+          "t": "num",
+          "a": 3
+        }
+      }
+    ]
+  }
+]

@@ -1,0 +1,107 @@
+// Personal progression, review scheduling, the post-quiz brief and the safety rules.
+import type { BlockPublic, BlockKeys, CuratedItem, ItemRef, Level, PublicItem, ItemKey, SystemId } from './types.ts';
+import { SYSTEMS } from './types.ts';
+import { Rng } from './rng.ts';
+import { GAME_BY_ID } from './registry.ts';
+import { memoryHeistDelayed } from './generators/memory.ts';
+import { curatedToGen } from './curated.ts';
+import { CURATED_BY_ID } from './registry.ts';
+import type { BlockSummary, MissedItem, SessionTotals } from './scoring.ts';
+import { addDays } from './time.ts';
+
+// ---------- Levels (tuning rules, not brain-based thresholds) ----------
+export interface SystemLevel { level: Level; recent: number[] }
+export type Levels = Partial<Record<SystemId, SystemLevel>>;
+
+/** Move up after two sessions at about 80% or better; drop after two below about 60%. */
+export function updateLevels(levels: Levels, systems: SessionTotals['systems']): Levels {
+  const out: Levels = JSON.parse(JSON.stringify(levels ?? {}));
+  for (const [sys, v] of Object.entries(systems) as [SystemId, { acc: number; n: number }][]) {
+    if (!v || v.n < 2) continue;
+    const cur = (out[sys] ??= { level: 1, recent: [] });
+    cur.recent = [...cur.recent, v.acc].slice(-4);
+    const last2 = cur.recent.slice(-2);
+    if (last2.length === 2 && last2.every((a) => a >= 0.8) && cur.level < 4) { cur.level = (cur.level + 1) as Level; cur.recent = []; }
+    else if (last2.length === 2 && last2.every((a) => a < 0.6) && cur.level > 1) { cur.level = (cur.level - 1) as Level; cur.recent = []; }
+  }
+  return out;
+}
+
+// ---------- Review queue ----------
+export type ReviewKind = 'error_vault' | 'delayed_recall';
+export interface ReviewEntry { ref: ItemRef; dueDate: string; kind: ReviewKind; studiedOn: string }
+export const REVIEW_CAP = 30;
+export const MAX_NEW_REVIEWS = 3;
+
+/** Missed ideas come back as new versions after 1, 3 or 7 days; memory routes get one delayed test at 3 days. */
+export function scheduleReviews(date: string, missed: MissedItem[], memoryRefs: ItemRef[], existing: number): ReviewEntry[] {
+  const room = Math.max(0, REVIEW_CAP - existing);
+  const out: ReviewEntry[] = [];
+  for (const r of memoryRefs) out.push({ ref: r, dueDate: addDays(date, 3), kind: 'delayed_recall', studiedOn: date });
+  const delays = [1, 3, 7];
+  missed.filter((m) => m.ref.game !== 'memory-heist').slice(0, MAX_NEW_REVIEWS).forEach((m, i) => {
+    out.push({ ref: m.ref, dueDate: addDays(date, delays[i % 3]), kind: 'error_vault', studiedOn: date });
+  });
+  return out.slice(0, room);
+}
+
+/** Build a user's personal due block: new versions of missed items, delayed tests, then shared fallback. */
+export function buildDueBlock(
+  shared: BlockPublic, sharedKeys: BlockKeys, due: ReviewEntry[], curatedById: Record<string, CuratedItem>, date: string,
+): { block: BlockPublic; keys: BlockKeys } {
+  const items: PublicItem[] = [];
+  const keys: Record<string, ItemKey> = {};
+  const refs: Record<string, ItemRef> = {};
+  const budget = shared.minutes * 60 - 20;
+  let t = 0;
+  for (const e of due) {
+    if (t >= budget) break;
+    const id = `${shared.idx}.p${items.length}`;
+    let built: { item: PublicItem; key: ItemKey } | null = null;
+    const r = e.ref;
+    if (e.kind === 'delayed_recall' && r.game === 'memory-heist' && r.seed) {
+      const out = memoryHeistDelayed(new Rng(r.seed), r.level, e.studiedOn);
+      built = { item: { id, game: r.game, system: 'ltm', level: r.level, title: 'Memory heist: delayed', parts: out.parts, estSec: out.estSec }, key: out.key };
+    } else if (r.curatedId && curatedById[r.curatedId]) {
+      const c = curatedById[r.curatedId];
+      const out = curatedToGen(c, new Rng(`review/${c.id}/${date}`));
+      built = { item: { id, game: c.game, system: c.system, level: c.level, title: `${CURATED_BY_ID[c.game]?.name ?? c.title} (review)`, stage: out.stage, parts: out.parts, estSec: out.estSec }, key: out.key };
+    } else if (GAME_BY_ID[r.game] && r.seed) {
+      const g = GAME_BY_ID[r.game];
+      const out = g.generate(new Rng(`${r.seed}/review/${date}`), r.level); // a new version, same skill and level
+      built = { item: { id, game: g.id, system: g.system, level: r.level, title: `${g.name} (review)`, stage: out.stage, parts: out.parts, interrupt: out.interrupt, estSec: out.estSec, ...(g.clientKey ? { clientKey: out.key } : {}) }, key: out.key };
+    }
+    if (!built) continue;
+    items.push(built.item); keys[id] = built.key; refs[id] = r; t += built.item.estSec;
+  }
+  for (const it of shared.items) {
+    if (t >= budget) break;
+    items.push(it); keys[it.id] = sharedKeys.keys[it.id]; refs[it.id] = sharedKeys.refs[it.id]; t += it.estSec;
+  }
+  return { block: { ...shared, items }, keys: { idx: shared.idx, keys, refs } };
+}
+
+// ---------- Brief (Close screen) ----------
+export interface Brief { gain: string; error: string | null; errorAnswer: string | null; nextReview: string | null; points: number; norm: number }
+
+const SYS_NAME = Object.fromEntries(SYSTEMS.map((s) => [s.id, s.name])) as Record<SystemId, string>;
+
+export function makeBrief(totals: SessionTotals, summaries: BlockSummary[], reviews: ReviewEntry[], levels: Levels): Brief {
+  const entries = (Object.entries(totals.systems) as [SystemId, { acc: number; n: number }][]).filter(([, v]) => v.n >= 2);
+  // gain: best relative to this person's recent average for the system
+  let gain = 'You finished a full session at a steady pace.';
+  if (entries.length) {
+    const scored = entries.map(([k, v]) => {
+      const rec = levels[k]?.recent ?? [];
+      const base = rec.length ? rec.reduce((s, a) => s + a, 0) / rec.length : v.acc;
+      return { k, v, rel: v.acc - base };
+    }).sort((a, b) => b.rel - a.rel || b.v.acc - a.v.acc);
+    const top = scored[0];
+    gain = `${SYS_NAME[top.k]}: ${Math.round(top.v.acc * 100)}% accuracy${top.rel > 0.04 ? ', above your recent average' : ''}.`;
+  }
+  const miss = summaries.filter((s) => s.scored).flatMap((s) => s.missed)[0] ?? null;
+  const next = reviews.map((r) => r.dueDate).sort()[0] ?? null;
+  return { gain, error: miss?.q ?? null, errorAnswer: miss?.answer ?? null, nextReview: next, points: totals.points, norm: totals.norm };
+}
+
+export * from './safety.ts';

@@ -1,0 +1,30 @@
+{
+  "name": "kinetrix",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json",
+    "dev": "npm -w apps/web run dev",
+    "build": "npm -w apps/web run build",
+    "validate:content": "tsx tools/validate-content.ts",
+    "import:content": "tsx tools/import-content.ts",
+    "e2e:local": "tsx tools/e2e-local.ts",
+    "e2e:ui": "tsx tools/e2e-ui.ts",
+    "deploy": "tsx tools/deploy.ts",
+    "deploy:web": "tsx tools/deploy.ts --skip-api",
+    "deploy:api": "tsx tools/deploy.ts --skip-web",
+    "background": "tsx tools/make-background.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "puppeteer-core": "^25.19.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "version": "5",
+  "specifiers": {
+    "jsr:@supabase/supabase-js@2": "2.119.2"
+  },
+  "jsr": {
+    "@supabase/supabase-js@2.119.2": {
+      "integrity": "e692a57e2e5ae408136cc32da9bebf50155cb73bfa014a28c16efb7b1c154eba"
+    }
+  },
+  "workspace": {
+    "packageJson": {
+      "dependencies": [
+        "npm:@types/node@^22.20.7",
+        "npm:tsx@^4.20.0",
+        "npm:typescript@~5.9.3",
+        "npm:vitest@^5.1.2"
+      ]
+    },
+    "members": {
+      "apps/web": {
+        "packageJson": {
+          "dependencies": [
+            "npm:@supabase/supabase-js@^2.119.2",
+            "npm:@types/react-dom@19",
+            "npm:@types/react@19",
+            "npm:@vitejs/plugin-react@^6.3.0",
+            "npm:react-dom@^19.3.1",
+            "npm:react@^19.3.1",
+            "npm:typescript@~5.9.3",
+            "npm:vite@^8.4.0"
+          ]
+        }
+      }
+    }
+  }
+}
