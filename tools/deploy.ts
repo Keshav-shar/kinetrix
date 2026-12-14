@@ -4,7 +4,7 @@
 //   2. Auth: verified email required, site URL + redirects, custom SMTP, Kinetrix email templates
 //   3. Database: daily quiz time, cron Vault secrets, curated question bank
 //   4. Web: build with the project's URL + anon key, deploy to Cloudflare Pages
-// Flags: --skip-web, --skip-api, --dry-run (print the plan only)
+// Flags: --skip-web, --skip-api, --dry-run (print the plan only), --yes (confirm hosted Supabase changes)
 import { execSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -23,8 +23,10 @@ function loadEnv(): Record<string, string> {
   }
   const env: Record<string, string> = {};
   for (const line of readFileSync(ENV_FILE, 'utf8').split(/\r?\n/)) {
-    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*(#.*)?$/.exec(line);
-    if (m && m[2]) env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^#\r\n]*))/.exec(line);
+    if (!m) continue;
+    const val = (m[2] ?? m[3] ?? m[4] ?? '').trim();
+    if (val) env[m[1]] = val;
   }
   return env;
 }
@@ -48,6 +50,10 @@ if (!/^[a-z0-9-]{1,58}$/.test(PAGES)) { console.error('CF_PAGES_PROJECT must be 
 const SITE_URL = (env.SITE_URL || `https://${PAGES}.pages.dev`).replace(/\/$/, '');
 const QUIZ_TIME = env.QUIZ_UTC_TIME || '14:30';
 if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(QUIZ_TIME)) { console.error('QUIZ_UTC_TIME must be HH:MM (UTC).'); process.exit(1); }
+const ACCESS_MODE = (env.QUIZ_ACCESS_MODE || 'window').toLowerCase();
+if (ACCESS_MODE !== 'window' && ACCESS_MODE !== 'day') { console.error('QUIZ_ACCESS_MODE must be window or day.'); process.exit(1); }
+const DAY_OFFSET = Number(env.QUIZ_DAY_OFFSET_MIN || '0');
+if (!Number.isInteger(DAY_OFFSET) || DAY_OFFSET < -720 || DAY_OFFSET > 840) { console.error('QUIZ_DAY_OFFSET_MIN must be whole minutes between -720 and 840.'); process.exit(1); }
 const API_URL = `https://${REF}.supabase.co`;
 
 const step = (s: string) => console.log(`\n▸ ${s}`);
@@ -73,15 +79,16 @@ const lit = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 async function main() {
   const supaEnv = { SUPABASE_ACCESS_TOKEN: TOKEN, SUPABASE_DB_PASSWORD: env.SUPABASE_DB_PASSWORD ?? '' };
+  const yes = args.has('--yes') ? ' --yes' : '';
 
   if (!args.has('--skip-api')) {
     step('Supabase: link project and apply migrations');
     run(`npx supabase link --project-ref ${REF}`, supaEnv);
-    run('npx supabase db push --include-all', supaEnv);
+    run(`npx supabase db push --include-all --remote${yes}`, supaEnv);
 
     step('Supabase: deploy Edge Functions');
-    run(`npx supabase functions deploy quiz --project-ref ${REF}`, supaEnv);
-    run(`npx supabase functions deploy compose-daily --no-verify-jwt --project-ref ${REF}`, supaEnv);
+    run(`npx supabase functions deploy quiz --remote=${REF}${yes}`, supaEnv);
+    run(`npx supabase functions deploy compose-daily --no-verify-jwt --remote=${REF}${yes}`, supaEnv);
 
     step('Supabase: function secrets');
     await mgmt('POST', '/secrets', [
@@ -115,6 +122,7 @@ async function main() {
     await mgmt('PATCH', '/config/auth', auth);
 
     step('Database: quiz time, cron secrets, question bank');
+    await sql(`update public.app_config set access_mode = ${lit(ACCESS_MODE)}, day_offset_min = ${DAY_OFFSET} where id = 1;`);
     await sql(`update public.app_config set quiz_utc_time = ${lit(QUIZ_TIME)}, launch_date = coalesce((select launch_date from public.app_config where id = 1 and exists (select 1 from public.results)), current_date) where id = 1;`);
     for (const [name, value] of [['kinetrix_functions_url', `${API_URL}/functions/v1`], ['kinetrix_cron_secret', env.CRON_SECRET]]) {
       await sql(`delete from vault.secrets where name = ${lit(name)}; select vault.create_secret(${lit(value)}, ${lit(name)});`);
@@ -127,6 +135,19 @@ async function main() {
         on conflict (id) do update set payload = excluded.payload, game = excluded.game, system = excluded.system, tier = excluded.tier, level = excluded.level, source = excluded.source, licence = excluded.licence;`);
     }
     console.log(`  ${items.length} curated items upserted.`);
+    // Quizzes are composed ahead of time and never change. Drop the ones nobody has started yet (today and later)
+    // so they are recomposed by the engine just deployed, and release the curated items they had reserved.
+    const fresh = await sql(`with stale as (
+        select q.quiz_date, q.curated_used from public.daily_quiz q
+        where q.quiz_date >= current_date
+          and not exists (select 1 from public.attempts a where a.quiz_date = q.quiz_date)
+          and not exists (select 1 from public.results r where r.quiz_date = q.quiz_date)
+      ), freed as (
+        update public.items i set last_used = null from stale s
+        where i.id = any(s.curated_used) and i.last_used = s.quiz_date returning i.id
+      )
+      delete from public.daily_quiz q using stale s where q.quiz_date = s.quiz_date returning q.quiz_date::text as d;`) as { d: string }[] | null;
+    if (fresh) console.log(`  unstarted quizzes recomposed with this engine: ${fresh.map((r) => r.d).join(', ') || 'none'}`);
     // compose today's quiz now so the first visitors don't wait
     if (!dry) {
       const r = await fetch(`${API_URL}/functions/v1/compose-daily`, { method: 'POST', headers: { 'x-cron-secret': env.CRON_SECRET } });

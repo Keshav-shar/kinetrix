@@ -23,6 +23,7 @@ The game controls stimulation: colour, motion, sound, pace and rewards. It can't
 - **Fade task:** one slow breathing cycle, then predict what the coming topic might explain.
 - **No hooks:** no loot boxes, near-miss effects, loss threats, autoplay or “one more round” prompts. Sessions have a fixed end.
 - **Comfort:** no flashing screens, optional sound and reduced motion.
+- **Section audio:** off by default. Players may pick generated background audio per section (Ignite, Engage, quiet blocks): brown noise, a focus pad, binaural beats or "disturb" noise. It fades out across S1. None of these has a proven effect; the UI says so.
 - **Stop rule:** skip Ignite when tired. End or lighten the session for headache, eye strain, rising frustration or a sharp unusual drop. If dread or sleep trouble persists, take a break and review the load. These rules can't guarantee that burnout won't happen.
 - **Test the idea:** on matched passages, use the ramp six times and a quiet start six times, in random order. Compare delayed recall, effort and mood. This is a personal check, not proof.
 
@@ -89,7 +90,7 @@ Train particular combinations and ways to recover after interruption. Don't assu
 | --- | --- | --- | --- | --- |
 | Track and judge | Follow a moving dot while judging equations. | Cost on both tasks | Comp | A |
 | Interrupt and resume | Midway through a code trace, a 20-second alert task appears. Return to the exact step. | Time to resume, lost state | Comp | A |
-| Inbox under load | While adding, flag only messages that block someone today. | Hits, false alarms, maths | Comp | A |
+| Inbox under load | While adding, short messages arrive from people; afterwards, answer "who said …?" for some of them. | Sender accuracy, maths | Comp | A |
 | Three timers | Solve puzzles while restarting three on-screen timers before expiry, with no clock always visible. | Missed timers, accuracy | Comp | B |
 | Ear and eye | Hear numbers and count those above 50 while sorting shapes. | Both accuracies | Comp | C |
 
@@ -201,11 +202,11 @@ These are the surprise rounds: proposed compound games that combine skills. They
 | Blackout engineer | Memorise a system graph, then diagnose failures after it disappears. | Spatial memory, deduction | One connection changes on screen. |
 | Liar's boardroom | Check four short reports; one conflicts with the numbers. | Maths, language, scepticism | A plausible chart title overstates its data. |
 | Memory heist: vault | Store a code on a memory route, solve other puzzles, then use it. | Delayed recall, planning | Retrieve it in reverse order. |
-| Evidence market | Start with 100 points. Buy clues and set confidence before accusing a cause. | Judgment, calibration | A costly clue may add nothing. |
+| Evidence market | Start with 100 points. Buy clues, then accuse a cause. Points spent on clues reduce the score. | Judgment, value of information | A costly clue may add nothing. |
 | Past-self duel | Race your median from matched earlier sets. | Chosen skill | Accuracy must stay at least as high to win. |
 | Future-you case, S0 | Predict whether you'll remember an idea in 3 days. Test it then. | Metacognition, retention | Compare prediction with result. |
 
-Use one signature game per Engage block. The draft's jester stays separate and off when a game already has a twist or feeds a dashboard measure. Calibration points follow the draft's scoring table.
+Use one signature game per Engage block. The draft's jester stays separate and off when a game already has a twist or feeds a dashboard measure. Confidence ratings are not used anywhere.
 
 ## 7. Sessions and progression
 
@@ -216,7 +217,7 @@ Blocks run left to right. Numbers are minutes, including instructions.
 | Type | 20-minute version | 30-minute version |
 | --- | --- | --- |
 | A: Spark to Deep | Ignite 3 → Engage 5 → Fade 1 → Deep 10 → Close 1 | Ignite 3 → Engage 8 → Fade 2 → Deep 15 → Close 2 |
-| B: Control and decisions | Ignite 3 → dual task 6 → Fade 1 → planning 5 → calibration 4 → Close 1 | Ignite 3 → dual task 6 → Engage 8 → Fade 1 → planning 5 → calibration 6 → Close 1 |
+| B: Control and decisions | Ignite 3 → dual task 6 → Fade 1 → planning 5 → compute 4 → Close 1 | Ignite 3 → dual task 6 → Engage 8 → Fade 1 → planning 5 → compute 6 → Close 1 |
 | C: Quiet endurance | Setup 1 → endurance 16 → review 3 | Due recall 2 → planning 5 → endurance 20 → review 3 |
 
 | Mon | Tue | Wed | Thu | Fri | Sat | Sun |
@@ -246,14 +247,15 @@ Start with two calm baseline weeks using the timed blocks above, without jester 
 
 ### Levels
 
-| Level | Meaning | Move up |
-| --- | --- | --- |
-| 1 Learn | One rule, calm, examples shown | About 80% accuracy in two sessions |
-| 2 Build | More items or complexity | Same standard |
-| 3 Combine | Mix with another learned skill | Same standard |
-| 4 Perform | Add suitable time pressure | Stay while accuracy and strain are manageable |
+Difficulty runs from 1 to 10. Each problem style plays as one **set**: light styles get many items, heavy ones few, and a style doesn't return later in the session.
 
-Change one thing at a time. Drop a level after two sessions below about 60%. These are tuning rules, not brain-based thresholds. Stop-signal, calibration, endurance and recall use their own rules. Keep dashboard test settings matched, separate from adaptive practice. The draft's six numbers stay unchanged; reflex scores are extra diagnostics.
+- **Start:** each set starts at the player's working level for that game (default 4, kept between 2 and 8). There is no easy warm-up level.
+- **Ladder:** every item counts as solved at about 75% accuracy. The level rises after every item. After two misses in a row it returns to the level of the first of those misses, which becomes a floor; further misses stay there and never fall lower. Baseline weeks stop at level 7.
+- **Scale-up by kind:** reflex and glance games shorten windows and display times; maths grows the computations; logic and variable tracking add steps and shorten study time; memory and wiki recall grow the material.
+- **Between sessions:** the working level moves halfway toward the level each set measured.
+- **Compute block:** Session B's last quiet block is heavy, untimed computation sets.
+
+These are tuning rules, not brain-based thresholds. Stop-signal, endurance and recall use their own rules. Keep dashboard test settings matched, separate from adaptive practice. The draft's six numbers stay unchanged; reflex scores are extra diagnostics.
 
 ### Body support
 

@@ -3,6 +3,7 @@ import type { GenOut, GraphSpec, Level } from '../types.ts';
 import { Rng, shuffleOptions } from '../rng.ts';
 import { failingDependents, foldPunch, modPow, type Fold } from '../solvers.ts';
 import { DAYS, SERVICES } from '../data/words.ts';
+import { at, lerp } from '../scale.ts';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
@@ -10,27 +11,32 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 /** 47 × 53 = 50² − 3² */
 export function structureShortcut(rng: Rng, level: Level): GenOut {
   let a: number, b: number, hint: string;
-  if (level <= 2) {
-    const m = rng.int(2, 9) * 10, d = rng.int(1, level === 1 ? 3 : 5);
+  if (level <= 4) {
+    const m = rng.int(2, 9) * 10, d = rng.int(1, level <= 2 ? 3 : 5);
     a = m - d; b = m + d; hint = 'Look for a shared midpoint.';
-  } else if (level === 3) {
+  } else if (level <= 6) {
     const m = rng.int(2, 9) * 10, d = rng.int(1, 4) * (rng.chance(0.5) ? 1 : -1);
     a = m + d; b = m + d; hint = 'Square near a round number.';
-  } else {
+  } else if (level <= 8) {
     a = rng.pick([99, 101, 999, 25, 125]); b = rng.int(12, 89); hint = 'Use a round neighbour.';
+  } else {
+    // three-digit midpoints and squares, no hint
+    const m = rng.int(11, 39) * 10, d = rng.int(1, 9);
+    if (rng.chance(0.5)) { a = m - d; b = m + d; } else { a = m + d; b = m + d; }
+    hint = 'Find the structure.';
   }
   return {
     parts: [{ ui: 'numeric', q: `${a} × ${b} = ?  (${hint})` }],
-    estSec: 30, key: { parts: [{ t: 'num', a: a * b }] },
+    estSec: 25 + level * 2, key: { parts: [{ t: 'num', a: a * b }] },
   };
 }
 
 /** What day is 100 days after Monday? */
 export function calendarJump(rng: Rng, level: Level): GenOut {
   const start = rng.int(0, 6);
-  const n = rng.int(10, [60, 200, 400, 1000][level - 1]);
+  const n = rng.int(10, at(level, [60, 100, 200, 300, 400, 700, 1000, 2000, 5000, 10000]));
   const ans = (start + n) % 7;
-  const back = level >= 3 && rng.chance(0.4);
+  const back = level >= 5 && rng.chance(0.4);
   const target = back ? (((start - n) % 7) + 7) % 7 : ans;
   return {
     parts: [{ ui: 'choice', q: `What day is ${n} days ${back ? 'before' : 'after'} ${DAYS[start]}?`, options: DAYS.slice() }],
@@ -41,12 +47,12 @@ export function calendarJump(rng: Rng, level: Level): GenOut {
 /** Remainder of 7^100 divided by 5? */
 export function cycleFinder(rng: Rng, level: Level): GenOut {
   const base = rng.int(2, 9);
-  const exp = rng.int(20, [60, 120, 500, 2000][level - 1]);
-  const mod = level <= 2 ? rng.pick([3, 4, 5, 10]) : rng.pick([6, 7, 9, 11]);
+  const exp = rng.int(20, at(level, [60, 90, 120, 300, 500, 1000, 2000, 5000, 10000, 20000]));
+  const mod = level <= 4 ? rng.pick([3, 4, 5, 10]) : level <= 7 ? rng.pick([6, 7, 9, 11]) : rng.pick([7, 9, 11, 13, 12]);
   const ask = mod === 10 ? `last digit of ${base}^${exp}` : `remainder of ${base}^${exp} divided by ${mod}`;
   return {
     parts: [{ ui: 'numeric', q: `What is the ${ask}?` }],
-    estSec: 40 + level * 10, key: { parts: [{ t: 'num', a: modPow(base, exp, mod) }] },
+    estSec: 40 + level * 6, key: { parts: [{ t: 'num', a: modPow(base, exp, mod) }] },
   };
 }
 
@@ -133,8 +139,8 @@ export function dashboardLiar(rng: Rng, level: Level): GenOut {
     if (cands.length !== 1 || cands[0] !== liar) continue;
     return {
       stage: { text: `${title}\n${fields.map((x) => `${x.label}: ${x.show(x.value)}`).join('\n')}` },
-      parts: [{ ui: 'choice', q: 'Exactly one figure is inconsistent. Which?', options: fields.map((x) => x.label), confidence: level >= 3 }],
-      estSec: 45 + level * 5, key: { parts: [{ t: 'one', a: liar }] },
+      parts: [{ ui: 'choice', q: 'Exactly one figure is inconsistent. Which?', options: fields.map((x) => x.label) }],
+      estSec: 45 + level * 3, key: { parts: [{ t: 'one', a: liar }] },
     };
   }
 }
@@ -160,7 +166,7 @@ export function baseRate(rng: Rng, level: Level): GenOut {
     const { options, answer } = shuffleOptions(rng, correct, distract.slice(0, 3));
     return {
       stage: { text: `${ctx[0]} 1 in ${fmt(per)} ${unit}. ${ctx[1][0].toUpperCase()}${ctx[1].slice(1)} catches ${sens}% of true cases and wrongly flags ${fpr}% of the rest.` },
-      parts: [{ ui: 'choice', q: `One is flagged. Roughly what is the chance it ${ctx[2]}?`, options, confidence: level >= 2 }],
+      parts: [{ ui: 'choice', q: `One is flagged. Roughly what is the chance it ${ctx[2]}?`, options }],
       estSec: 60, key: { parts: [{ t: 'one', a: answer }] },
     };
   }
@@ -172,7 +178,7 @@ export function expectedValue(rng: Rng, level: Level): GenOut {
   for (;;) {
     const mk = () => {
       const p = rng.pick([10, 20, 25, 40, 50, 60, 75, 80, 90]);
-      const gain = rng.int(1, level >= 3 ? 50 : 20) * 10, loss = rng.int(1, 20) * 5;
+      const gain = rng.int(1, level >= 8 ? 90 : level >= 5 ? 50 : 20) * 10, loss = rng.int(1, level >= 8 ? 40 : 20) * 5;
       return { p, gain, loss, ev: (p * gain - (100 - p) * loss) / 100 };
     };
     const a = mk(), b = mk();
@@ -185,7 +191,7 @@ export function expectedValue(rng: Rng, level: Level): GenOut {
         { ui: 'choice', q: 'Which has the higher average outcome?', options: ['Option A', 'Option B'] },
         { ui: 'numeric', q: 'What is that option\'s expected value per play?' },
       ],
-      estSec: 50 + level * 5,
+      estSec: 50 + level * 3,
       key: { parts: [{ t: 'one', a: better }, { t: 'num', a: better === 0 ? a.ev : b.ev }] },
     };
   }
@@ -197,12 +203,12 @@ const VEC = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 
 /** Face north. Turn right, walk 3; turn right, walk 4. Distance from start? */
 export function mindWalk(rng: Rng, level: Level): GenOut {
-  const legs = [2, 3, 4, 5][level - 1];
+  const legs = lerp(level, 2, 7);
   for (;;) {
     let h = 0, x = 0, y = 0;
     const steps: string[] = [];
     for (let i = 0; i < legs; i++) {
-      const turn = rng.pick(level >= 3 ? ['right', 'left', 'around'] : ['right', 'left']);
+      const turn = rng.pick(level >= 5 ? ['right', 'left', 'around'] : ['right', 'left']);
       h = (h + (turn === 'right' ? 1 : turn === 'left' ? 3 : 2)) % 4;
       const d = rng.pick([2, 3, 4, 5, 6, 8, 12]);
       x += VEC[h][0] * d; y += VEC[h][1] * d;
@@ -223,10 +229,10 @@ export function mindWalk(rng: Rng, level: Level): GenOut {
 
 /** Fold a square in half twice; punch once. Holes on opening? */
 export function foldAndPunch(rng: Rng, level: Level): GenOut {
-  const nFolds = [1, 2, 3, 3][level - 1];
+  const nFolds = at(level, [1, 2, 2, 2, 3, 3, 3, 3, 4, 4]);
   const folds: Fold[] = [];
   for (let i = 0; i < nFolds; i++) folds.push(rng.pick<Fold>(['L', 'R', 'T', 'B']));
-  const onFold = level === 4 && rng.chance(0.5);
+  const onFold = level >= 7 && rng.chance(0.5);
   // compute final region to place the punch
   let r = { x0: 0, x1: 1, y0: 0, y1: 1 };
   let lastLine: { axis: 'x' | 'y'; at: number } = { axis: 'x', at: 0.5 };
@@ -250,7 +256,7 @@ export function foldAndPunch(rng: Rng, level: Level): GenOut {
 
 /** Study a service graph; it vanishes; which services fail if one stops? */
 export function blackoutMap(rng: Rng, level: Level): GenOut {
-  const n = [6, 7, 8, 9][level - 1];
+  const n = Math.min(SERVICES.length, lerp(level, 6, 11));
   for (;;) {
     const nodes = rng.sample(SERVICES, n);
     const order = rng.shuffle([...Array(n).keys()]); // topological order: later depends on earlier
@@ -260,11 +266,11 @@ export function blackoutMap(rng: Rng, level: Level): GenOut {
       for (const j of rng.sample(order.slice(0, i), k)) edges.push([order[i], j]);
     }
     const graph: GraphSpec = { nodes, edges, note: 'An arrow X → Y means X depends on Y.' };
-    const asks = level >= 3 ? 2 : 1;
+    const asks = level >= 8 ? 3 : level >= 5 ? 2 : 1;
     const downs = rng.sample([...Array(n).keys()], asks);
     const sets = downs.map((d) => failingDependents(n, edges, d));
     if (sets.some((s) => s.length === 0 || s.length >= n - 2)) continue;
-    const studyMs = [30000, 30000, 25000, 25000][level - 1];
+    const studyMs = lerp(level, 30000, 18000);
     return {
       stage: { graph, studyMs },
       parts: downs.map((d) => ({ ui: 'multi' as const, q: `${nodes[d]} stops. Which other services fail?`, options: nodes.filter((_, i) => i !== d) })),

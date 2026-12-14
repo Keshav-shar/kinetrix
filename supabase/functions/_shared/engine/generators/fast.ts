@@ -2,17 +2,19 @@
 // Score accuracy first; speed only via fixed response windows.
 import type { GenOut, Level, Token } from '../types.ts';
 import { Rng, shuffleOptions } from '../rng.ts';
+import { at, lerp } from '../scale.ts';
 
 type Dir = 'L' | 'R' | 'U' | 'D';
 const ARROW: Record<Dir, string> = { L: '←', R: '→', U: '↑', D: '↓' };
 const OPP: Record<Dir, Dir> = { L: 'R', R: 'L', U: 'D', D: 'U' };
-const pace = (level: Level, base = 1500) => [base, base, base - 200, base - 300][level - 1];
+/** Response window: base at level 1 down to 60% of base at level 10. */
+const pace = (level: Level, base = 1500) => lerp(level, base, base * 0.6);
 
 /** Blue arrow: press its direction. Red arrow: press the opposite. */
 export function choiceTap(rng: Rng, level: Level): GenOut {
-  const dirs: Dir[] = level >= 3 ? ['L', 'R', 'U', 'D'] : ['L', 'R'];
+  const dirs: Dir[] = level >= 4 ? ['L', 'R', 'U', 'D'] : ['L', 'R'];
   const d = rng.pick(dirs);
-  const red = rng.chance(level === 1 ? 0.3 : 0.45);
+  const red = rng.chance(lerp(level, 0.3, 0.5, { round: false }));
   const windowMs = pace(level);
   return {
     parts: [{
@@ -38,14 +40,14 @@ export function stopSignal(rng: Rng, level: Level): GenOut {
 
 /** Tap on green only. Amber fakes appear first; early taps are errors. */
 export function waitForIt(rng: Rng, level: Level): GenOut {
-  const fakes = rng.int(0, Math.min(level, 3));
+  const fakes = rng.int(Math.min(2, Math.floor(level / 4)), Math.min(4, Math.ceil(level / 2)));
   const events: { at: number; color: 'amber' | 'green' }[] = [];
   let t = rng.int(600, 1200);
   for (let i = 0; i < fakes; i++) { events.push({ at: t, color: 'amber' }); t += rng.int(500, 900); }
   const catchTrial = rng.chance(0.15);
   const goAt = catchTrial ? null : Math.min(t, 4000);
   if (goAt !== null) events.push({ at: goAt, color: 'green' });
-  const windowMs = [900, 800, 700, 600][level - 1];
+  const windowMs = lerp(level, 900, 480);
   const durationMs = (goAt ?? t) + windowMs + 200;
   return {
     parts: [{ ui: 'wait', q: 'Tap only when the light turns green.', wait: { events, durationMs } }],
@@ -57,7 +59,7 @@ export function waitForIt(rng: Rng, level: Level): GenOut {
 export function peripheralGlance(rng: Rng, level: Level): GenOut {
   const centre = rng.pick<'car' | 'truck'>(['car', 'truck']);
   const pos = rng.int(0, 7);
-  const displayMs = Math.max(50, [500, 320, 200, 120][level - 1]);
+  const displayMs = Math.max(50, at(level, [500, 400, 320, 260, 200, 160, 120, 95, 75, 60]));
   return {
     stage: { glance: { centre, pos, displayMs } },
     parts: [
@@ -70,7 +72,7 @@ export function peripheralGlance(rng: Rng, level: Level): GenOut {
 
 /** > > < > > : middle direction? */
 export function flankers(rng: Rng, level: Level): GenOut {
-  const n = level >= 3 ? 7 : 5;
+  const n = level >= 8 ? 9 : level >= 5 ? 7 : 5;
   const mid = rng.pick<Dir>(['L', 'R']);
   const congruent = rng.chance(0.4);
   const side: Dir = congruent ? mid : OPP[mid];
@@ -84,7 +86,7 @@ export function flankers(rng: Rng, level: Level): GenOut {
 
 /** "Press LEFT" in a red frame means press the opposite. */
 export function reverseCommand(rng: Rng, level: Level): GenOut {
-  const dirs: Dir[] = level >= 3 ? ['L', 'R', 'U', 'D'] : ['L', 'R'];
+  const dirs: Dir[] = level >= 4 ? ['L', 'R', 'U', 'D'] : ['L', 'R'];
   const d = rng.pick(dirs);
   const red = rng.chance(0.45);
   const word = { L: 'LEFT', R: 'RIGHT', U: 'UP', D: 'DOWN' }[d];
@@ -99,7 +101,7 @@ export function reverseCommand(rng: Rng, level: Level): GenOut {
 
 /** "4 4 4": how many symbols? (count conflicts with the digit) */
 export function countConflict(rng: Rng, level: Level): GenOut {
-  const max = level >= 3 ? 7 : 5;
+  const max = level >= 5 ? 7 : 5;
   const n = rng.int(1, max);
   let d = rng.int(1, max);
   while (d === n) d = rng.int(1, max);
@@ -119,7 +121,7 @@ export function sizeConflict(rng: Rng, level: Level): GenOut {
   let b = rng.int(1, 9);
   while (b === a) b = rng.int(1, 9);
   const big = Math.max(a, b), small = Math.min(a, b);
-  const incongruent = rng.chance(level === 1 ? 0.5 : 0.7);
+  const incongruent = rng.chance(level <= 2 ? 0.5 : 0.7);
   const left = rng.chance(0.5) ? big : small;
   const right = left === big ? small : big;
   const sizeOf = (v: number): 's' | 'l' => (incongruent ? (v === big ? 's' : 'l') : v === big ? 'l' : 's');
@@ -135,12 +137,13 @@ export function sizeConflict(rng: Rng, level: Level): GenOut {
 
 /** Select multiples of k, except those ending in 5. */
 export function goNoGoMaths(rng: Rng, level: Level): GenOut {
-  const k = level <= 2 ? 3 : rng.pick([3, 4, 6, 7]);
-  const exceptDigit = level <= 2 ? 5 : rng.pick([5, 2, 8]);
-  const count = 6 + level;
+  const k = level <= 3 ? 3 : level <= 7 ? rng.pick([3, 4, 6, 7]) : rng.pick([6, 7, 8, 9, 12, 13]);
+  const exceptDigit = level <= 3 ? 5 : rng.pick([5, 2, 8]);
+  const count = 7 + Math.floor((level - 1) / 2);
+  const hi = level >= 8 ? 40 : 25;
   const nums = new Set<number>();
   while (nums.size < count) {
-    const v = rng.chance(0.55) ? k * rng.int(2, 25) : rng.int(10, 99);
+    const v = rng.chance(0.55) ? k * rng.int(2, hi) : rng.int(10, level >= 8 ? 199 : 99);
     nums.add(v);
   }
   const options = rng.shuffle([...nums]).map(String);
@@ -148,15 +151,16 @@ export function goNoGoMaths(rng: Rng, level: Level): GenOut {
     .filter(([v]) => v % k === 0 && v % 10 !== exceptDigit).map(([, i]) => i);
   return {
     parts: [{ ui: 'multi', q: `Select every multiple of ${k}, except those ending in ${exceptDigit}.`, options }],
-    estSec: 12 + level * 2, key: { parts: [{ t: 'set', a }] },
+    estSec: 10 + Math.round(count * 1.4), key: { parts: [{ t: 'set', a }] },
   };
 }
 
 /** Square adds, circle multiplies; a visible ⇄ signal reverses the mapping. */
 export function signalledSwitch(rng: Rng, level: Level): GenOut {
   const shape = rng.pick(['■', '●']);
-  const reversed = rng.chance(level === 1 ? 0.2 : 0.4);
-  const x = rng.int(3, level >= 3 ? 12 : 9), y = rng.int(2, level >= 3 ? 12 : 9); // x>=3 so x+y != x*y
+  const reversed = rng.chance(level <= 2 ? 0.2 : 0.4);
+  const top = lerp(level, 9, 19);
+  const x = rng.int(3, top), y = rng.int(2, top); // x>=3 so x+y != x*y
   const add = (shape === '■') !== reversed;
   const ans = add ? x + y : x * y;
   const wrong = add ? x * y : x + y;
@@ -166,15 +170,15 @@ export function signalledSwitch(rng: Rng, level: Level): GenOut {
   const tokens: Token[] = [{ t: shape, size: 'l', color: 'blue' }, { t: ` ${x}  ${y} `, size: 'l' }];
   if (reversed) tokens.unshift({ t: '⇄', size: 'm', color: 'amber' });
   return {
-    parts: [{ ui: 'choice', q: '■ adds, ● multiplies. ⇄ swaps the rule.', tokens, options, windowMs: [6000, 5000, 4500, 3500][level - 1] }],
+    parts: [{ ui: 'choice', q: '■ adds, ● multiplies. ⇄ swaps the rule.', tokens, options, windowMs: lerp(level, 6000, 3000) }],
     estSec: 5, key: { parts: [{ t: 'one', a: answer }] },
   };
 }
 
 /** Slow digit stream: press only when 7 follows 3. Quiet-phase vigilance. */
 export function rareTarget(rng: Rng, level: Level): GenOut {
-  const stepMs = [1500, 1300, 1200, 1100][level - 1];
-  const length = Math.round((level >= 3 ? 210 : 180) * 1000 / stepMs);
+  const stepMs = lerp(level, 1500, 1000);
+  const length = Math.round((level >= 5 ? 210 : 180) * 1000 / stepMs);
   for (;;) {
     const symbols: string[] = [];
     for (let i = 0; i < length; i++) {

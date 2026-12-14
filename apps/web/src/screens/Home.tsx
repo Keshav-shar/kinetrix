@@ -7,7 +7,7 @@ import { localTime } from '../comfort.tsx';
 
 const TYPE_TEXT: Record<string, string> = {
   A: 'Spark to Deep: lively warm-up, short rounds, a fade, then quiet deep work.',
-  B: 'Control and decisions: switching, a dual task, planning and confidence calibration.',
+  B: 'Control and decisions: switching, parallel lanes, planning, then quiet heavy computation.',
   C: 'Quiet endurance: calm from the start, steady attention, no sound.',
 };
 
@@ -16,6 +16,25 @@ const until = (iso: string, now: number) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
   return h ? `${h} h ${m} min` : `${m}:${String(sec).padStart(2, '0')}`;
 };
+
+/** Large H:M:S countdown. Screen readers get the short text form via the label, not every tick. */
+function Countdown({ to, now, label }: { to: string; now: number; label: string }) {
+  const s = Math.max(0, Math.round((Date.parse(to) - now) / 1000));
+  const cells: [string, number][] = [['hrs', Math.floor(s / 3600)], ['min', Math.floor((s % 3600) / 60)], ['sec', s % 60]];
+  return (
+    <div className="countdown" role="timer" aria-label={`${label} ${until(to, now)}`}>
+      <p className="hint small cd-label">{label}</p>
+      <div className="cd-digits" aria-hidden="true">
+        {cells.map(([u, v], i) => (
+          <span key={u} className="cd-group">
+            {i > 0 && <span className="cd-sep">:</span>}
+            <span className="cd-cell"><b>{String(v).padStart(2, '0')}</b><i>{u}</i></span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function Pick<T extends number>({ label, value, onChange, opts }: { label: string; value: T | null; onChange: (v: T) => void; opts: [T, string][] }) {
   return (
@@ -56,10 +75,23 @@ export function Home({ profile, onStart }: { profile: Profile; onStart: (s: Star
     } finally { setBusy(false); }
   };
 
-  if (!status) return <main className="narrow"><p>{err ?? 'Loading…'}</p></main>;
+  if (!status) return (
+    <main className="narrow">
+      <h1>Hi, {profile.handle}</h1>
+      {err ? (
+        <>
+          <p className="error">Couldn't load today's session: {err}</p>
+          <button className="primary" onClick={() => { setErr(null); refresh(); }}>Try again</button>
+        </>
+      ) : <p>Loading…</p>}
+    </main>
+  );
   const t = status.config.quizUtcTime;
   const inBaseline = new Date().toISOString().slice(0, 10) < profile.baseline_until;
-  const startCloses = status.openDate ? new Date(Date.parse(`${status.openDate}T${t}:00Z`) + status.config.startWindowMin * 60_000).toISOString() : null;
+  const allDay = status.config.accessMode === 'day';
+  const startCloses = status.closesAt
+    ?? (status.openDate ? new Date(Date.parse(`${status.openDate}T${t}:00Z`) + status.config.startWindowMin * 60_000).toISOString() : null);
+  const nextAt = new Date(status.nextOpening).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
   return (
     <main className="narrow">
@@ -76,21 +108,23 @@ export function Home({ profile, onStart }: { profile: Profile; onStart: (s: Star
         <section className="card-panel">
           <p className="hint">Next session · {status.type ? TYPE_TEXT[status.type] : ''}</p>
           <p className="big">{localTime(t)}</p>
-          <p>Opens in {until(status.nextOpening, now)}. Everyone starts in the same window.</p>
+          <Countdown to={status.nextOpening} now={now} label="Opens in" />
+          <p>{allDay ? 'Start any time during the day.' : 'Everyone starts in the same window.'}</p>
         </section>
       )}
 
       {status.state === 'done' && (
         <section className="card-panel">
           <p className="big">Done for today</p>
-          <p>Next session at {localTime(t)}, in {until(status.nextOpening, now)}.</p>
+          <p>{allDay ? `Tomorrow's quiz opens at ${nextAt}.` : `Next session at ${localTime(t)}.`}</p>
+          <Countdown to={status.nextOpening} now={now} label="Next session in" />
         </section>
       )}
 
       {(status.state === 'open' || status.state === 'in_progress') && (
         <section className="card-panel">
           <p className="hint">Today · {status.type ? TYPE_TEXT[status.type] : ''}</p>
-          {startCloses && status.state === 'open' && <p>Start within {until(startCloses, now)}.</p>}
+          {startCloses && status.state === 'open' && <Countdown to={startCloses} now={now} label={allDay ? "Today's quiz closes in" : 'Start window closes in'} />}
           {status.state === 'in_progress' ? (
             <p>You have a session in progress ({status.mode} min).</p>
           ) : (

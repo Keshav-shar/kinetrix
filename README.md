@@ -75,12 +75,22 @@ Put the SMTP details in `.env.production.local`.
 
 **Never set `ALLOW_TEST_CLOCK` in production.** The deploy script doesn't.
 
+**All-day mode (optional):** by default the quiz has a timed start window (`QUIZ_UTC_TIME` + 60 minutes). To let people start the day's quiz any time from local midnight to midnight instead, set in `.env.production.local`:
+
+```
+QUIZ_ACCESS_MODE=day          # or window (default)
+QUIZ_DAY_OFFSET_MIN=330       # the day's time zone as minutes from UTC (330 = IST)
+```
+
+Then run `npm run deploy:api`. The timed-window code is unchanged and comes back as soon as you set `QUIZ_ACCESS_MODE=window`.
+
 ## Data kept
 
 | Table | What | How long |
 |---|---|---|
 | `profiles` | handle, settings, per-skill level | until account deletion |
 | `results` | one row per session (about 400 B): points, accuracy per skill, strain, mood, flags | 180 days, then rolled into `monthly_summary` |
+| `latest_quiz_sections` | one row per user: section points, accuracy and failed items of the most recent quiz | replaced when a later quiz is finished |
 | `review_queue` | at most 30 references to missed items and delayed tests | until tested |
 | `attempts` | in-progress state, including block summaries | deleted on finish, or after 24 h |
 | `daily_quiz` | the day's items and answer keys (server only) | 35 days |

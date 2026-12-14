@@ -15,6 +15,16 @@ sql_paths = ["./seed.sql"]
 [studio]
 port = 54323
 
+# Lean local stack: no log collection (logflare + vector), and services the app doesn't use.
+[analytics]
+enabled = false
+
+[realtime]
+enabled = false
+
+[storage]
+enabled = false
+
 [auth]
 site_url = "http://localhost:5173"
 jwt_expiry = 3600

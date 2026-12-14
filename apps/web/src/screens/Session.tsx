@@ -1,15 +1,19 @@
 // Runs a session block by block. Fixed end, no "one more round", End session always available.
 import { useEffect, useRef, useState } from 'react';
 import type { BlockPublic, ItemResponse } from '@engine/types.ts';
-import { api, type Finish, type Start } from '../api.ts';
+import { HOW_TO } from '@engine/howto.ts';
+import { api, type Finish, type RewriteReview, type Settings, type Start } from '../api.ts';
 import { ItemView } from '../runner/ItemView.tsx';
+import { HowToCard } from '../runner/HowToCard.tsx';
+import { firstCur, hasPlay, nextCur, withLevel, type Cur } from '../runner/sets.ts';
+import { AudioChip } from '../runner/AudioChip.tsx';
 import { useComfort } from '../comfort.tsx';
 
 type View =
   | { k: 'intro'; b: number }
-  | { k: 'items'; b: number; i: number }
+  | { k: 'items'; b: number; cur: Cur }
   | { k: 'fade'; b: number }
-  | { k: 'blockDone'; b: number; acc: number | null; lighten: boolean }
+  | { k: 'blockDone'; b: number; acc: number | null; lighten: boolean; review?: RewriteReview[]; peaks: [string, number][] }
   | { k: 'close' }
   | { k: 'brief'; res: Finish };
 
@@ -18,8 +22,11 @@ const fmtClock = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); 
 // Module scope: used by the initial-state function during the first render.
 const isCloseLike = (b: BlockPublic) => b.kind === 'close' || b.kind === 'review';
 
-export function Session({ start, onExit }: { start: Start; onExit: () => void }) {
-  const { setPhase, setFade, liveScore } = useComfort();
+/** Once the block time is up, the current item may still finish; after this much extra time the block ends anyway. */
+const OVERRUN_MS = 60_000;
+
+export function Session({ start, onExit, onSaveSettings }: { start: Start; onExit: () => void; onSaveSettings?: (s: Settings) => void }) {
+  const { setPhase, setBlockKind, setFade, liveScore, settings } = useComfort();
   const blocks = start.session.blocks;
   const [view, setView] = useState<View>(() => firstView(start.blockIdx));
   const [err, setErr] = useState<string | null>(null);
@@ -29,18 +36,31 @@ export function Session({ start, onExit }: { start: Start; onExit: () => void })
   const submitting = useRef(false);
   const endedEarly = useRef(false);
   const [tick, setTick] = useState(0);
+  // how-to cards: shown once per game per block; the block clock pauses while one is open
+  const seenHowTo = useRef(new Set<string>());
+  const pausedMs = useRef(0);
+  const pauseStart = useRef<number | null>(null);
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set(settings.hideHowTo ?? []));
+  /** Highest level reached per set in the current block (shown when the block ends). */
+  const peaks = useRef<Map<string, number>>(new Map());
+  /** Time a finishing item ran past its block, taken back from later blocks so the session keeps its fixed end. */
+  const debtMs = useRef(0);
+  const blockBudget = useRef(0);
 
   function firstView(idx: number): View {
     if (idx >= blocks.length || isCloseLike(blocks[idx])) return { k: 'close' };
     return { k: 'intro', b: idx };
   }
   const block = 'b' in view ? blocks[view.b] : null;
+  const current = view.k === 'items' ? view.cur.item : null;
+  const howTo = current && !hidden.has(current.game) && !seenHowTo.current.has(`${block!.idx}/${current.game}`) ? HOW_TO[current.game] : undefined;
+  if (howTo && pauseStart.current === null) pauseStart.current = performance.now();
 
   useEffect(() => {
-    if (view.k === 'close' || view.k === 'brief') setPhase('close');
-    else if (block) setPhase(block.phase);
+    if (view.k === 'close' || view.k === 'brief') { setPhase('close'); setBlockKind(null); }
+    else if (block) { setPhase(block.phase); setBlockKind(block.kind); }
   }, [view.k, block?.idx]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => setPhase('home'), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { setPhase('home'); setBlockKind(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // block timer (time caps are enforced; only lively phases show it)
   useEffect(() => {
@@ -48,11 +68,14 @@ export function Session({ start, onExit }: { start: Start; onExit: () => void })
     const t = setInterval(() => setTick((x) => x + 1), 1000);
     return () => clearInterval(t);
   }, [view.k]);
-  const budgetMs = block ? block.minutes * 60_000 : 0;
-  const elapsed = view.k === 'items' || view.k === 'fade' ? performance.now() - blockStart.current : 0;
-  // once per second: stepwise fade progress and the block time cap
+  const budgetMs = block ? (blockBudget.current || block.minutes * 60_000) : 0;
+  const pausedNow = pauseStart.current !== null ? performance.now() - pauseStart.current : 0;
+  const elapsed = view.k === 'items' || view.k === 'fade' ? performance.now() - blockStart.current - pausedMs.current - pausedNow : 0;
+  // once per second: stepwise fade progress and the block time cap. When time is up the
+  // current item still finishes (it isn't thrown away), unless it runs far over.
+  const timeUp = view.k === 'items' && elapsed > budgetMs;
   useEffect(() => {
-    if (view.k === 'items' && elapsed > budgetMs) submit(view.b);
+    if (view.k === 'items' && !howTo && elapsed > budgetMs + OVERRUN_MS) submit(view.b);
     if (view.k === 'fade') {
       setFade(Math.min(1, elapsed / budgetMs));
       if (elapsed > budgetMs) submit(view.b);
@@ -67,10 +90,16 @@ export function Session({ start, onExit }: { start: Start; onExit: () => void })
     try {
       const blk = blocks[b];
       const skipped = start.skipIgnite && blk.kind === 'ignite';
+      if (blk.kind !== 'fade') {
+        const used = performance.now() - blockStart.current - pausedMs.current;
+        debtMs.current += Math.max(0, used - blockBudget.current);
+      }
       const r = await api.submit(start.date, b, skipped ? {} : responses.current);
       responses.current = {};
-      if (!blk.items.length) next(b);
-      else setView({ k: 'blockDone', b, acc: r.acc, lighten: r.suggestLighten });
+      const pk = [...peaks.current.entries()];
+      peaks.current = new Map();
+      if (!hasPlay(blk)) next(b);
+      else setView({ k: 'blockDone', b, acc: r.acc, lighten: r.suggestLighten, review: r.review, peaks: pk });
     } catch (e) {
       setErr((e as Error).message);
     } finally { submitting.current = false; }
@@ -85,9 +114,15 @@ export function Session({ start, onExit }: { start: Start; onExit: () => void })
   function begin(b: number) {
     const blk = blocks[b];
     blockStart.current = performance.now();
+    pausedMs.current = 0; pauseStart.current = null;
+    peaks.current = new Map();
+    const full = blk.minutes * 60_000;
+    blockBudget.current = blk.kind === 'fade' ? full : Math.max(full * 0.5, full - debtMs.current);
+    debtMs.current -= full - blockBudget.current;
+    const cur = firstCur(blk, start);
     if (blk.kind === 'fade') { setFade(0); setView({ k: 'fade', b }); }
-    else if (!blk.items.length || (start.skipIgnite && blk.kind === 'ignite')) submit(b);
-    else setView({ k: 'items', b, i: 0 });
+    else if (!cur || (start.skipIgnite && blk.kind === 'ignite')) submit(b);
+    else setView({ k: 'items', b, cur });
   }
 
   /** End now: save what was answered in the current block, then go to Close. */
@@ -112,7 +147,8 @@ export function Session({ start, onExit }: { start: Start; onExit: () => void })
   const header = (
     <div className="session-bar">
       <span>{view.k === 'brief' ? 'Done' : block ? block.title : 'Close'}</span>
-      {(view.k === 'items' || view.k === 'fade') && liveScore && <span className="timer" aria-label="Block time left">{fmtClock(budgetMs - elapsed)}</span>}
+      {(view.k === 'items' || view.k === 'fade') && liveScore && <span className="timer" aria-label="Block time left">{timeUp ? 'last item' : fmtClock(budgetMs - elapsed)}</span>}
+      <AudioChip onSave={onSaveSettings} />
       {view.k !== 'brief' && view.k !== 'close' && (
         confirmEnd
           ? <span className="end-confirm">End now? Your progress is saved. <button onClick={endNow}>Yes, end</button> <button onClick={() => setConfirmEnd(false)}>Keep going</button></span>
@@ -131,19 +167,36 @@ export function Session({ start, onExit }: { start: Start; onExit: () => void })
           <h2>{block.title}</h2>
           <p>{block.intro}</p>
           <p className="hint">{block.minutes} min{block.scored ? '' : ' · not scored'}</p>
-          {start.skipIgnite && block.kind === 'ignite' && <p className="hint">Skipped today after your check-in. It isn't scored, so nothing is lost.</p>}
+          {start.skipIgnite && block.kind === 'ignite' && <p className="hint">Skipped today after your check-in. A skipped Ignite doesn't count, so nothing is lost.</p>}
           <button className="primary" onClick={() => begin(block.idx)}>{start.skipIgnite && block.kind === 'ignite' ? 'Continue' : 'Begin'}</button>
         </section>
       )}
 
       {view.k === 'fade' && block && <FadeView seconds={block.minutes * 60} elapsedMs={elapsed} onSkip={() => submit(block.idx)} />}
 
-      {view.k === 'items' && block && (
-        <ItemView key={block.items[view.i].id} item={block.items[view.i]} feedback={block.kind === 'ignite'}
+      {view.k === 'items' && block && current && howTo && (
+        <HowToCard title={current.title.replace(/ \(review\)$/, '')} howto={howTo} onDone={(hide) => {
+          seenHowTo.current.add(`${block.idx}/${current.game}`);
+          if (pauseStart.current !== null) { pausedMs.current += performance.now() - pauseStart.current; pauseStart.current = null; }
+          if (hide) {
+            const next = new Set(hidden).add(current.game);
+            setHidden(next);
+            onSaveSettings?.({ ...settings, hideHowTo: [...next] });
+          } else setTick((x) => x + 1);
+        }} />
+      )}
+
+      {view.k === 'items' && block && !howTo && (
+        <ItemView key={view.cur.item.id} item={view.cur.item} feedback={block.kind === 'ignite'}
+          showLevel={liveScore} trend={view.cur.set?.trend ?? null}
           onDone={(r) => {
-            responses.current[block.items[view.i].id] = r;
-            if (Date.now() > deadline) { submit(block.idx); return; }
-            if (view.i + 1 < block.items.length) setView({ k: 'items', b: view.b, i: view.i + 1 });
+            const cur = view.cur;
+            const sent = withLevel(cur, r);
+            responses.current[cur.item.id] = sent;
+            if (cur.set) peaks.current.set(cur.item.title, Math.max(peaks.current.get(cur.item.title) ?? 0, cur.item.level));
+            if (Date.now() > deadline || timeUp) { submit(block.idx); return; }
+            const nxt = nextCur(block, start, cur, sent);
+            if (nxt) setView({ k: 'items', b: view.b, cur: nxt });
             else submit(block.idx);
           }} />
       )}
@@ -151,9 +204,12 @@ export function Session({ start, onExit }: { start: Start; onExit: () => void })
       {view.k === 'blockDone' && block && (
         <section className="block-intro">
           <h2>{block.title}: done</h2>
-          {block.phase === 'S3' && <p>Warm-up complete.</p>}
-          {block.phase === 'S2' && view.acc !== null && <p>Round accuracy: {Math.round(view.acc * 100)}%</p>}
-          {block.phase === 'S0' && <p>Saved. Feedback comes at the end.</p>}
+          {(block.phase === 'S3' || block.phase === 'S2') && view.acc !== null && <p>Accuracy: {Math.round(view.acc * 100)}%</p>}
+          {(block.phase === 'S3' || block.phase === 'S2') && view.peaks.length > 0 && (
+            <p className="hint">Highest level reached: {view.peaks.map(([g, l]) => `${g} L${l}`).join(' · ')}</p>
+          )}
+          {block.phase === 'S0' && !view.review?.length && <p>Saved. Feedback comes at the end.</p>}
+          {view.review?.map((r) => <RewriteReviewView key={r.itemId} r={r} />)}
           {view.lighten ? (
             <div className="notice">
               <p>That block was well below your usual level. That's normal on some days. Would you like to stop here?</p>
@@ -166,6 +222,19 @@ export function Session({ start, onExit }: { start: Start; onExit: () => void })
       {view.k === 'close' && <CloseForm onSubmit={(s, m) => finish(endedEarly.current, s, m)} />}
       {view.k === 'brief' && <BriefView res={view.res} onExit={onExit} />}
     </main>
+  );
+}
+
+/** The original passage with recalled words marked; missed words are underlined. */
+function RewriteReviewView({ r }: { r: RewriteReview }) {
+  const got = r.hit.filter(Boolean).length;
+  return (
+    <div className="rewrite-review">
+      <p><strong>{Math.round(r.acc * 100)}%</strong> · you recalled {got} of {r.words.length} words in order.</p>
+      <p className="hint small">Marked words matched. <span className="miss-word">Underlined</span> words were missed.</p>
+      <p className="rw-text">{r.words.map((w, i) => <span key={i} className={r.hit[i] ? 'hit-word' : 'miss-word'}>{w} </span>)}</p>
+      {r.source && <p className="hint small">Source: {r.source}</p>}
+    </div>
   );
 }
 

@@ -7,6 +7,7 @@ import {
   type GridClue, type KStatement,
 } from '../solvers.ts';
 import { CITIES_WORK, DRINKS, LANGS, PEOPLE } from '../data/words.ts';
+import { at } from '../scale.ts';
 
 // ---------- Number series ----------
 const RULE_TEXT: Record<string, string> = {
@@ -21,27 +22,29 @@ const RULE_TEXT: Record<string, string> = {
 };
 
 function seriesFamily(rng: Rng, level: Level): { family: string; terms: number[] } {
-  const fam = rng.pick(([
+  const tiers = [
     ['arithmetic', 'quadratic'],
     ['quadratic', 'affine', 'geometric'],
     ['affine', 'ratio-arith', 'interleaved', 'second-order'],
     ['cubic', 'ratio-arith', 'interleaved', 'second-order', 'affine'],
-  ] as const)[level - 1]);
+  ] as const;
+  const fam = rng.pick(at(level, [tiers[0], tiers[0], tiers[1], tiers[1], tiers[2], tiers[2], tiers[3], tiers[3], tiers[3], tiers[3]]));
+  const big = level >= 9; // wider constants at the top of the scale
   const n = fam === 'interleaved' ? 8 : fam === 'cubic' || fam === 'second-order' ? 7 : 6;
   const t: number[] = [];
   switch (fam) {
     case 'arithmetic': { const a = rng.int(1, 40), d = rng.int(2, 12) * (rng.chance(0.2) ? -1 : 1); for (let i = 0; i < n; i++) t.push(a + d * i); break; }
-    case 'quadratic': { let v = rng.int(1, 20), g = rng.int(1, 6); const s = rng.int(1, 4); for (let i = 0; i < n; i++) { t.push(v); v += g; g += s; } break; }
+    case 'quadratic': { let v = rng.int(1, 20), g = rng.int(1, 6); const s = rng.int(1, big ? 9 : 4); for (let i = 0; i < n; i++) { t.push(v); v += g; g += s; } break; }
     case 'cubic': { const c = rng.int(-5, 10); for (let i = 1; i <= n; i++) t.push(i * i * i + c); break; }
     case 'geometric': { let v = rng.int(1, 5); const r = rng.int(2, 3); for (let i = 0; i < n; i++) { t.push(v); v *= r; } break; }
-    case 'affine': { let v = rng.int(2, 6); const m = rng.int(2, 3), c = rng.pick([-3, -2, -1, 1, 2, 3]); for (let i = 0; i < n; i++) { t.push(v); v = v * m + c; } break; }
+    case 'affine': { let v = rng.int(2, 6); const m = rng.int(2, big ? 4 : 3), c = rng.pick(big ? [-7, -5, -4, 4, 5, 7] : [-3, -2, -1, 1, 2, 3]); for (let i = 0; i < n; i++) { t.push(v); v = v * m + c; } break; }
     case 'ratio-arith': { let v = rng.int(1, 3); let m = 1; for (let i = 0; i < n; i++) { t.push(v); v *= m; m++; } break; }
     case 'interleaved': {
       const a = rng.int(2, 10), d1 = rng.int(2, 6), b = rng.int(30, 60), d2 = rng.int(2, 6);
       for (let i = 0; i < n; i++) t.push(i % 2 === 0 ? a + d1 * (i / 2) : b - d2 * ((i - 1) / 2));
       break;
     }
-    case 'second-order': { let x = rng.int(1, 5), y = rng.int(1, 6); for (let i = 0; i < n; i++) { t.push(x); [x, y] = [y, x + y]; } break; }
+    case 'second-order': { let x = rng.int(1, big ? 12 : 5), y = rng.int(1, big ? 15 : 6); for (let i = 0; i < n; i++) { t.push(x); [x, y] = [y, x + y]; } break; }
   }
   return { family: fam, terms: t };
 }
@@ -71,7 +74,7 @@ export function numberSeries(rng: Rng, level: Level): GenOut {
         { ui: 'choice', q: `${shown.join(', ')}, ?`, options },
         { ui: 'choice', q: 'Which rule did you use?', options: ruleOpts },
       ],
-      estSec: 30 + level * 8,
+      estSec: 30 + level * 4,
       key: { parts: [{ t: 'one', a: ai }, { t: 'one', a: ruleOpts.indexOf(correctRule), alt }] },
     };
   }
@@ -100,19 +103,23 @@ const MATRIX_OPS: { name: string; f: (a: number, b: number) => number }[] = [
 
 /** Rows (2,3,6), (4,5,20), (3,7,?) */
 export function matrix(rng: Rng, level: Level): GenOut {
-  const ops = MATRIX_OPS.slice(0, [2, 4, 6, 8][level - 1]);
+  const ops = MATRIX_OPS.slice(0, at(level, [2, 3, 4, 5, 6, 7, 8]));
+  const hi = level >= 8 ? 14 : 9;
   for (;;) {
     const op = rng.pick(ops);
-    const rows = [0, 1, 2].map(() => [rng.int(2, 9), rng.int(2, 9)]);
+    const rows = [0, 1, 2].map(() => [rng.int(2, hi), rng.int(2, hi)]);
     const answer = op.f(rows[2][0], rows[2][1]);
     // every op in the full library that fits rows 1-2 must agree on row 3
     const fits = [...MATRIX_CHECK, ...MATRIX_OPS.map((o) => o.f)].filter((f) => rows.slice(0, 2).every(([a, b]) => f(a, b) === op.f(a, b)));
     if (!fits.every((f) => f(rows[2][0], rows[2][1]) === answer)) continue;
-    const lines = rows.map(([a, b], i) => (i < 2 ? `(${a}, ${b}, ${op.f(a, b)})` : `(${a}, ${b}, ?)`));
+    const cells = rows.map(([a, b], i) => [String(a), String(b), i < 2 ? String(op.f(a, b)) : '?']);
     return {
-      stage: { text: `Each row follows the same rule.\n${lines.join('\n')}` },
-      parts: [{ ui: 'numeric', q: 'What replaces the ? in the last row?' }],
-      estSec: 30 + level * 6, key: { parts: [{ t: 'num', a: answer }] },
+      stage: {
+        text: 'In every row, the 3rd number is made from the 1st and 2nd by the same rule. Find the rule from rows 1 and 2, then apply it to row 3.',
+        table: { head: ['1st', '2nd', '3rd'], rows: cells },
+      },
+      parts: [{ ui: 'numeric', q: 'What number replaces the ? in row 3?' }],
+      estSec: 30 + level * 4, key: { parts: [{ t: 'num', a: answer }] },
     };
   }
 }
@@ -120,8 +127,8 @@ export function matrix(rng: Rng, level: Level): GenOut {
 // ---------- Logic grid ----------
 /** A, B, C each use a different language… Who uses what? (exactly one solution, proven by brute force) */
 export function miniGrid(rng: Rng, level: Level): GenOut {
-  const n = level <= 2 ? 3 : 4;
-  const nCats = level === 1 || level === 3 ? 1 : 2;
+  const n = level <= 4 ? 3 : 4;
+  const nCats = level <= 2 || level === 5 || level === 6 ? 1 : 2;
   const people = rng.sample(PEOPLE, n);
   const catVals = [rng.sample(LANGS, n), rng.sample(rng.pick([DRINKS, CITIES_WORK]), n)].slice(0, nCats);
   const catVerb = (c: number, v: string) => (c === 0 ? `uses ${v}` : DRINKS.includes(v) ? `drinks ${v}` : `works in ${v}`);
@@ -168,13 +175,13 @@ export function miniGrid(rng: Rng, level: Level): GenOut {
   });
   return {
     stage: { text: `${intro}\n${clues.map(text).join('\n')}` },
-    parts, estSec: 45 + level * 20, key: { parts: keys },
+    parts, estSec: 45 + level * 10, key: { parts: keys },
   };
 }
 
 // ---------- Truth-tellers and liars ----------
 export function knightsKnaves(rng: Rng, level: Level): GenOut {
-  const n = level <= 2 ? 2 : 3;
+  const n = level <= 3 ? 2 : level <= 8 ? 3 : 4;
   const names = rng.sample(PEOPLE, n);
   const others = (i: number) => [...Array(n).keys()].filter((j) => j !== i);
   const make = (by: number): KStatement => {
@@ -198,7 +205,7 @@ export function knightsKnaves(rng: Rng, level: Level): GenOut {
     }
   };
   for (;;) {
-    const speakers = level <= 1 ? [0] : level === 2 ? [0, 1] : rng.sample([...Array(n).keys()], 2 + (level === 4 ? 1 : 0));
+    const speakers = level <= 2 ? [0] : level <= 3 ? [0, 1] : rng.sample([...Array(n).keys()], Math.min(n, level <= 6 ? 2 : level <= 8 ? 3 : 4));
     const said = speakers.map((by) => ({ by, s: make(by) }));
     const sols = knightSolutions(n, said);
     if (sols.length !== 1) continue;
@@ -207,7 +214,7 @@ export function knightsKnaves(rng: Rng, level: Level): GenOut {
     return {
       stage: { text: `Each person always tells the truth or always lies.\n${lines.join('\n')}` },
       parts: names.map((nm) => ({ ui: 'choice', q: `${nm} is a…`, options: ['Truth-teller', 'Liar'] } as Part)),
-      estSec: 40 + level * 15, key: { parts: w.map((t) => ({ t: 'one' as const, a: t ? 0 : 1 })) },
+      estSec: 40 + level * 9, key: { parts: w.map((t) => ({ t: 'one' as const, a: t ? 0 : 1 })) },
     };
   }
 }
@@ -228,7 +235,7 @@ export function fourCards(rng: Rng, level: Level): GenOut {
     () => ({ rule: 'If a ticket is marked FIRST CLASS, it costs more than $100.', p: 'FIRST CLASS', notP: 'ECONOMY', q: `$${rng.int(120, 300)}`, notQ: `$${rng.int(20, 90)}`, side: 'Each card shows the class on one side and the price on the other.' }),
     () => ({ rule: 'If a deploy happens on Friday, it has a rollback plan.', p: 'Friday', notP: 'Tuesday', q: 'Has plan', notQ: 'No plan', side: 'Each card shows the deploy day on one side and the rollback status on the other.' }),
   ];
-  const t = rng.pick(templates.slice(0, level === 1 ? 1 : templates.length))();
+  const t = rng.pick(templates.slice(0, level <= 2 ? 1 : templates.length))();
   const cards = rng.shuffle([t.p, t.notP, t.q, t.notQ]);
   return {
     stage: { text: `${t.side}\nRule: "${t.rule}"` },
@@ -240,14 +247,14 @@ export function fourCards(rng: Rng, level: Level): GenOut {
 // ---------- Digit cipher ----------
 export function digitCipher(rng: Rng, level: Level): GenOut {
   // Build from a digit assignment so a solution always exists; then prove it is the only one.
-  const maxLetters = level <= 2 ? 4 : 5;
+  const maxLetters = level <= 4 ? 4 : level <= 7 ? 5 : 6;
   for (let attempt = 0; attempt < 200; attempt++) {
     const pool = rng.shuffle(['A', 'B', 'C', 'D', 'E', 'F']);
     const digits = rng.shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    const nTermLetters = level <= 2 ? 2 : 3;
+    const nTermLetters = level <= 4 ? 2 : 3;
     const asg = new Map<string, number>(pool.slice(0, nTermLetters).map((l, i) => [l, digits[i]]));
     const termLetters = [...asg.keys()];
-    const nTerms = rng.int(2, 3);
+    const nTerms = level >= 8 ? 3 : rng.int(2, 3);
     const terms: string[] = [];
     for (let i = 0; i < nTerms; i++) {
       const w = rng.pick(termLetters.filter((l) => asg.get(l) !== 0)) + rng.pick(termLetters);
@@ -273,7 +280,7 @@ export function digitCipher(rng: Rng, level: Level): GenOut {
     return {
       stage: { text: `Each letter stands for a different digit (no leading zeros).\n${terms.join(' + ')} = ${total}` },
       parts: [{ ui: 'numeric', q: `What number is ${total}?` }],
-      estSec: 60 + level * 15, key: { parts: [{ t: 'num', a: sum }] },
+      estSec: 60 + level * 8, key: { parts: [{ t: 'num', a: sum }] },
     };
   }
   // fallback known puzzle (unique: 11 + 99 + 88 = 198)
@@ -285,14 +292,14 @@ export function digitCipher(rng: Rng, level: Level): GenOut {
 
 // ---------- Code trace ----------
 export function codeTrace(rng: Rng, level: Level): GenOut {
-  const kind = rng.int(0, level >= 3 ? 3 : 1);
+  const kind = rng.int(0, level >= 8 ? 4 : level >= 5 ? 3 : 1);
   let code = '', answer = 0;
   if (kind === 0) {
-    const x0 = rng.int(0, 3), p = rng.int(2, 3), n = [3, 4, 4, 5][level - 1];
+    const x0 = rng.int(0, 3), p = rng.int(2, 3), n = at(level, [3, 3, 4, 4, 4, 5, 5, 6, 6, 7]);
     let x = x0; for (let i = 1; i <= n; i++) x = p * x + i;
     code = `x = ${x0}\nfor i = 1 to ${n}:\n    x = ${p}·x + i\nprint x`; answer = x;
   } else if (kind === 1) {
-    const n = rng.int(5, 8 + level), k = rng.int(1, 4);
+    const n = rng.int(5, 8 + Math.ceil(level / 2)), k = rng.int(1, level >= 6 ? 7 : 4);
     let s = 0; for (let i = 1; i <= n; i++) { if (i % 2 === 0) s += i; else s -= k; }
     code = `s = 0\nfor i = 1 to ${n}:\n    if i is even: s = s + i\n    else: s = s − ${k}\nprint s`; answer = s;
   } else if (kind === 2) {
@@ -300,21 +307,27 @@ export function codeTrace(rng: Rng, level: Level): GenOut {
     const x0 = x, y0 = y;
     for (let i = 0; i < n; i++) [x, y] = [y, x + y];
     code = `x = ${x0}; y = ${y0}\nrepeat ${n} times:\n    x, y = y, x + y\nprint x`; answer = x;
-  } else {
-    const x0 = rng.pick([6, 7, 9, 12, 14, 18]);
+  } else if (kind === 3) {
+    const x0 = rng.pick(level >= 8 ? [9, 12, 14, 15, 18, 22, 25] : [6, 7, 9, 12, 14, 18]);
     let x = x0, c = 0; while (x !== 1) { x = x % 2 === 0 ? x / 2 : 3 * x + 1; c++; }
     code = `x = ${x0}; count = 0\nwhile x ≠ 1:\n    if x is even: x = x / 2\n    else: x = 3·x + 1\n    count = count + 1\nprint count`; answer = c;
+  } else {
+    // nested loop: only some (i, j) pairs count
+    const n = rng.int(4, 6), m = rng.pick([2, 3]);
+    let s = 0;
+    for (let i = 1; i <= n; i++) for (let j = 1; j <= i; j++) if ((i + j) % m === 0) s += j;
+    code = `s = 0\nfor i = 1 to ${n}:\n    for j = 1 to i:\n        if (i + j) is a multiple of ${m}: s = s + j\nprint s`; answer = s;
   }
   return {
     stage: { text: code },
     parts: [{ ui: 'numeric', q: 'What is printed?' }],
-    estSec: 40 + level * 15, key: { parts: [{ t: 'num', a: answer }] },
+    estSec: 40 + level * 8, key: { parts: [{ t: 'num', a: answer }] },
   };
 }
 
 // ---------- Fewest weighings ----------
 export function fewestWeighings(rng: Rng, level: Level): GenOut {
-  if (level >= 3 && rng.chance(0.5)) {
+  if (level >= 5 && rng.chance(0.5)) {
     const k = rng.int(2, 4);
     return {
       stage: { text: `Coins look identical; exactly one is heavier. You have a two-pan balance and ${k} weighings.` },
@@ -322,7 +335,7 @@ export function fewestWeighings(rng: Rng, level: Level): GenOut {
       estSec: 45, key: { parts: [{ t: 'num', a: 3 ** k }] },
     };
   }
-  const coins = rng.int(4, [12, 27, 60, 90][level - 1]);
+  const coins = rng.int(4, at(level, [12, 12, 27, 27, 60, 60, 90, 90, 200, 250]));
   return {
     stage: { text: `${coins} coins look identical; exactly one is heavier. You have a two-pan balance.` },
     parts: [{ ui: 'numeric', q: 'Minimum weighings that guarantee finding it?' }],

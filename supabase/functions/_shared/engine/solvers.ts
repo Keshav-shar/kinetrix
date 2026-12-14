@@ -291,3 +291,53 @@ export function levenshtein(a: string, b: string): number {
       dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
   return dp[a.length][b.length];
 }
+
+// ---------- polyomino shapes (rotation and cube nets) ----------
+export type Cells = [number, number][];
+
+/** Translate to the origin and sort, so equal shapes compare equal as strings. */
+export function normShape(s: Cells): Cells {
+  const mx = Math.min(...s.map((c) => c[0])), my = Math.min(...s.map((c) => c[1]));
+  return s.map(([x, y]) => [x - mx, y - my] as [number, number]).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+}
+export const shapeKey = (s: Cells) => JSON.stringify(normShape(s));
+export const rotate90 = (s: Cells): Cells => normShape(s.map(([x, y]) => [-y, x] as [number, number]));
+export const mirror = (s: Cells): Cells => normShape(s.map(([x, y]) => [-x, y] as [number, number]));
+export function rotations(s: Cells): Cells[] {
+  const out: Cells[] = [normShape(s)];
+  for (let i = 0; i < 3; i++) out.push(rotate90(out[out.length - 1]));
+  return out;
+}
+/** Same shape allowing rotation only (no flipping). */
+export const sameUnderRotation = (a: Cells, b: Cells) => rotations(a).some((r) => shapeKey(r) === shapeKey(b));
+
+/** Roll a cube across the cells (breadth-first from the first cell); a cube net puts all 6 faces down exactly once. */
+export function foldsToCube(s: Cells): boolean {
+  if (s.length !== 6) return false;
+  const key = (c: [number, number]) => `${c[0]},${c[1]}`;
+  const cells = new Map(s.map((c) => [key(c), c]));
+  if (cells.size !== 6) return false;
+  // orientation: which face is Up, Down, North, South, East, West
+  type O = { U: number; D: number; N: number; S: number; E: number; W: number };
+  const roll = (o: O, d: 'E' | 'W' | 'N' | 'S'): O => {
+    if (d === 'E') return { ...o, D: o.E, E: o.U, U: o.W, W: o.D };
+    if (d === 'W') return { ...o, D: o.W, W: o.U, U: o.E, E: o.D };
+    if (d === 'N') return { ...o, D: o.N, N: o.U, U: o.S, S: o.D };
+    return { ...o, D: o.S, S: o.U, U: o.N, N: o.D };
+  };
+  const start = s[0];
+  const seen = new Map<string, O>([[key(start), { U: 0, D: 1, N: 2, S: 3, E: 4, W: 5 }]]);
+  const queue: [number, number][] = [start];
+  while (queue.length) {
+    const c = queue.shift()!;
+    const o = seen.get(key(c))!;
+    for (const [dx, dy, d] of [[1, 0, 'E'], [-1, 0, 'W'], [0, -1, 'N'], [0, 1, 'S']] as const) {
+      const n: [number, number] = [c[0] + dx, c[1] + dy];
+      if (!cells.has(key(n)) || seen.has(key(n))) continue;
+      seen.set(key(n), roll(o, d));
+      queue.push(n);
+    }
+  }
+  if (seen.size !== 6) return false; // not connected
+  return new Set([...seen.values()].map((o) => o.D)).size === 6;
+}

@@ -1,0 +1,32 @@
+// Word precision bank (Kinetrix original). Each item: a sentence with a gap, four candidate words,
+// the most precise one, and why. Options are near-synonyms; only one fits the stated meaning exactly.
+export interface PrecisionItem { s: string; options: [string, string, string, string]; a: 0 | 1 | 2 | 3; why: string }
+
+export const PRECISION: PrecisionItem[] = [
+  { s: 'The test result was ____: it could be read two different ways.', options: ['ambiguous', 'vague', 'unclear', 'uncertain'], a: 0, why: 'Ambiguous means open to more than one interpretation.' },
+  { s: 'The report was ____: it gave no specific numbers or dates at all.', options: ['vague', 'ambiguous', 'brief', 'false'], a: 0, why: 'Vague means lacking detail, not having two meanings.' },
+  { s: 'She was ____ about the offer: she had strong reasons both to accept and to refuse.', options: ['ambivalent', 'indifferent', 'apathetic', 'neutral'], a: 0, why: 'Ambivalent means pulled both ways; indifferent means not caring.' },
+  { s: 'He was ____ to the outcome: he truly did not care which team won.', options: ['indifferent', 'ambivalent', 'impartial', 'uninterested'], a: 0, why: 'Indifferent means not caring; impartial means not taking sides.' },
+  { s: 'A referee must be ____: favouring neither side.', options: ['disinterested', 'uninterested', 'indifferent', 'bored'], a: 0, why: 'Disinterested means having no stake; uninterested means not curious.' },
+  { s: 'The new policy will ____ everyone who travels for work.', options: ['affect', 'effect', 'infect', 'afflict'], a: 0, why: 'Affect is the verb meaning to influence.' },
+  { s: 'The manager wants to ____ a change in how meetings are run.', options: ['effect', 'affect', 'infect', 'reflect'], a: 0, why: 'To effect a change is to bring it about.' },
+  { s: 'Sales rose ____ through the year, a little every single month.', options: ['continuously', 'continually', 'constantly', 'eventually'], a: 1, why: 'Continually means repeatedly over time; continuously means without any break.' },
+  { s: 'The pump ran ____ for six hours without a single pause.', options: ['continually', 'continuously', 'periodically', 'frequently'], a: 1, why: 'Continuously means without interruption.' },
+  { s: 'Without saying it directly, the author ____ that the plan would fail.', options: ['implied', 'inferred', 'stated', 'proved'], a: 0, why: 'The writer implies; the reader infers. Stated would mean saying it directly.' },
+  { s: 'From her silence, I ____ that she disagreed.', options: ['implied', 'inferred', 'proved', 'deduced'], a: 1, why: 'The listener infers; the speaker implies. Deduced suggests strict logic.' },
+  { s: 'The figures are ____ to the question: they bear directly on it.', options: ['relevant', 'related', 'similar', 'reverent'], a: 0, why: 'Relevant means directly connected to the matter at hand.' },
+  { s: 'Use ____ water: it has been made safe to drink.', options: ['potable', 'portable', 'palatable', 'possible'], a: 0, why: 'Potable means safe to drink; palatable means pleasant to taste.' },
+  { s: 'The bridge can carry ____ trucks than the old one.', options: ['fewer', 'less', 'lower', 'little'], a: 0, why: 'Fewer is used for countable things.' },
+  { s: 'The new design uses ____ energy than the old one.', options: ['less', 'fewer', 'lower', 'little'], a: 0, why: 'Less is used for uncountable quantities like energy.' },
+  { s: 'The fault is ____: it happens only now and then, without a pattern.', options: ['intermittent', 'periodic', 'permanent', 'regular'], a: 0, why: 'Intermittent means irregular stops and starts; periodic implies a regular cycle.' },
+  { s: 'The backup runs on a ____ schedule: every night at 2 a.m.', options: ['periodic', 'intermittent', 'sporadic', 'random'], a: 0, why: 'Periodic means recurring at regular intervals.' },
+  { s: 'His estimate was ____ but not precise: on average right, yet widely scattered.', options: ['accurate', 'precise', 'exact', 'correct'], a: 0, why: 'Accuracy is closeness to the true value; precision is consistency.' },
+  { s: 'The scale is ____: it gives the same reading every time, though it reads 2 kg high.', options: ['precise', 'accurate', 'correct', 'valid'], a: 0, why: 'Consistent readings are precise even when they are not accurate.' },
+  { s: 'The two plans are ____: you cannot follow both at once.', options: ['incompatible', 'incomparable', 'inconsistent', 'different'], a: 0, why: 'Incompatible means unable to coexist; incomparable means not able to be compared.' },
+  { s: 'Her talent was ____: nothing else came close to it.', options: ['incomparable', 'incompatible', 'inconsiderable', 'incomplete'], a: 0, why: 'Incomparable means beyond comparison.' },
+  { s: 'Please ____ the old password with a new one.', options: ['replace', 'substitute', 'exchange', 'switch'], a: 0, why: 'You replace X with Y; you substitute Y for X.' },
+  { s: 'The witness gave a ____ account: it was believable.', options: ['credible', 'credulous', 'creditable', 'gullible'], a: 0, why: 'Credible means believable; credulous means too ready to believe.' },
+  { s: 'Only a ____ buyer would trust that advert without checking.', options: ['credulous', 'credible', 'creditable', 'critical'], a: 0, why: 'Credulous means believing too easily.' },
+  { s: 'The data are ____: they cover every region without gaps.', options: ['comprehensive', 'comprehensible', 'compressed', 'complex'], a: 0, why: 'Comprehensive means complete; comprehensible means understandable.' },
+  { s: 'The manual is ____: anyone can understand it.', options: ['comprehensible', 'comprehensive', 'complicated', 'compulsory'], a: 0, why: 'Comprehensible means able to be understood.' },
+];

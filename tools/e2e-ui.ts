@@ -45,8 +45,11 @@ async function step(p: Page): Promise<string> {
     const lamp = q('.lamp');
     if (lamp) { if (lamp.classList.contains('lamp-green')) lamp.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return 'wait'; }
     if (q('.stream-digit')) return 'stream';
-    const conf = btn(/^Fairly sure$/);
-    if (conf) { conf.click(); return 'confidence'; }
+    const laneStart = btn(/^Start the stream$/);
+    if (laneStart) { laneStart.click(); return 'lanes'; }
+    if (q('.lane-step')) return 'lanes-stream';
+    const laneForm = q('.lane-probe, .lane-finals') as HTMLFormElement | null;
+    if (laneForm) { laneForm.querySelectorAll('input').forEach((i) => setVal(i as HTMLInputElement, '1')); laneForm.requestSubmit(); return 'lanes-answer'; }
     const pile = q('.piles .pile');
     if (pile) { pile.click(); return 'sort'; }
     const num = q('input#num') as HTMLInputElement | null;

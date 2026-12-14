@@ -1,11 +1,19 @@
 // Scoring. Accuracy first; speed only through fixed response windows.
-// Points = accuracy × level weight. Ignite/reflex blocks are diagnostics only.
+// Points = accuracy × level weight (1 at level 1, 3 at level 10).
 import type {
-  BlockKeys, BlockPublic, ItemKey, ItemRef, ItemResponse, Level, Mode, Part, PartKey, PublicItem, SystemId,
+  BlockKeys, BlockPublic, ItemKey, ItemRef, ItemResponse, Mode, Part, PartKey, PublicItem, SystemId,
 } from './types.ts';
+import { levelWeight } from './scale.ts';
+import { OK_ACC } from './ladder.ts';
+import { laneNorm } from './generators/extra.ts';
 import { levenshtein } from './solvers.ts';
+import { scoreRewrite } from './recall.ts';
 
-export const LEVEL_WEIGHT: Record<Level, number> = { 1: 1, 2: 1.5, 3: 2, 4: 3 };
+/** A rewrite answer arrives as one string per sentence box (or a single string). */
+export const rewriteText = (v: unknown): string =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').join(' ') : typeof v === 'string' ? v : '';
+
+export { levelWeight };
 export const MODE_MAX: Record<Mode, number> = { 30: 1000, 20: 667 };
 /** Latency slack added to response windows (input + render). */
 export const WINDOW_SLACK_MS = 150;
@@ -28,7 +36,7 @@ const asIndexArray = (v: unknown): number[] =>
   Array.isArray(v) ? [...new Set(v.filter((x): x is number => Number.isInteger(x)))] : [];
 
 /** Accuracy in [0, 1] for one part. */
-export function scorePart(key: PartKey, part: Part, v: unknown, rt?: number | null, conf?: number | null): number {
+export function scorePart(key: PartKey, part: Part, v: unknown, rt?: number | null): number {
   // windowed parts: late or missing timing counts as a miss
   if (part.windowMs && key.t !== 'dir') {
     if (typeof rt !== 'number' || rt > part.windowMs + WINDOW_SLACK_MS) return 0;
@@ -112,12 +120,101 @@ export function scorePart(key: PartKey, part: Part, v: unknown, rt?: number | nu
       acc = key.a.length ? key.a.filter((p, i) => got[i] === p).length / key.a.length : 1;
       break;
     }
-  }
-  // calibration: blend correctness with a Brier-style confidence score
-  if (part.confidence) {
-    const c = typeof conf === 'number' ? clamp01(conf) : 0.5;
-    const outcome = acc >= 0.999 ? 1 : 0;
-    acc = 0.5 * acc + 0.5 * (1 - (c - outcome) ** 2);
+    case 'rewrite': {
+      acc = scoreRewrite(key.text, rewriteText(v)).acc;
+      break;
+    }
+    case 'seq': {
+      const got = Array.isArray(v) ? v : [];
+      const eq = (x: unknown, y: unknown) => String(x ?? '').trim().toLowerCase() === String(y).trim().toLowerCase();
+      acc = key.a.length ? key.a.filter((x, i) => eq(got[i], x)).length / key.a.length : 1;
+      break;
+    }
+    case 'ospan': {
+      const o = (v && typeof v === 'object' ? v : {}) as { eq?: unknown[]; letters?: unknown };
+      const typed = (typeof o.letters === 'string' ? o.letters.split('') : Array.isArray(o.letters) ? o.letters.map(String) : [])
+        .map((x) => x.trim().toUpperCase()).filter(Boolean);
+      const letterAcc = key.letters.filter((l, i) => typed[i] === l.toUpperCase()).length / key.letters.length;
+      const eqs = Array.isArray(o.eq) ? o.eq : [];
+      const eqAcc = key.eq.filter((t, i) => eqs[i] === t).length / key.eq.length;
+      acc = 0.75 * letterAcc + 0.25 * eqAcc;
+      break;
+    }
+    case 'track': {
+      const o = (v && typeof v === 'object' ? v : {}) as { err?: unknown; ans?: unknown[] };
+      const err = typeof o.err === 'number' && isFinite(o.err) ? o.err : 1;
+      const ans = Array.isArray(o.ans) ? o.ans : [];
+      const judge = key.truths.length ? key.truths.filter((t, i) => ans[i] === t).length / key.truths.length : 1;
+      acc = 0.5 * clamp01(1 - err / 0.3) + 0.5 * judge;
+      break;
+    }
+    case 'storm': {
+      const taps = new Set(asIndexArray(v));
+      const want = new Set(key.targets);
+      const hits = [...taps].filter((i) => want.has(i)).length;
+      const fa = taps.size - hits;
+      acc = want.size ? clamp01((hits - 0.5 * fa) / want.size) : clamp01(1 - 0.25 * fa);
+      break;
+    }
+    case 'timers': {
+      const o = (v && typeof v === 'object' ? v : {}) as { restarts?: unknown[]; answers?: unknown[] };
+      let missed = 0, possible = 0;
+      key.durs.forEach((d, i) => {
+        const raw = Array.isArray(o.restarts?.[i]) ? (o.restarts![i] as unknown[]) : [];
+        const ts = [0, ...raw.filter((x): x is number => typeof x === 'number' && x > 0 && x < key.totalMs).sort((a, b) => a - b), key.totalMs];
+        possible += Math.ceil(key.totalMs / d);
+        for (let j = 1; j < ts.length; j++) if (ts[j] - ts[j - 1] > d + 500) missed++;
+      });
+      const timerScore = possible ? clamp01(1 - missed / possible) : 1;
+      const answers = Array.isArray(o.answers) ? o.answers : [];
+      const answered = answers.filter((x) => x !== null && x !== undefined).length;
+      const correct = key.answers.filter((a, i) => answers[i] === a).length;
+      const puzzle = answered ? (correct / answered) * Math.min(1, answered / 6) : 0;
+      acc = 0.5 * timerScore + 0.5 * puzzle;
+      break;
+    }
+    case 'market': {
+      const o = (v && typeof v === 'object' ? v : {}) as { bought?: unknown; pick?: unknown };
+      const m = part.market;
+      const bought = [...new Set(asIndexArray(o.bought))].filter((i) => m && i < m.clues.length);
+      const spent = m ? bought.reduce((s, i) => s + m.clues[i].cost, 0) : 0;
+      const correct = o.pick === key.a ? 1 : 0;
+      acc = clamp01(correct * (1 - 0.5 * Math.min(1, spent / (m?.budget ?? 100))));
+      break;
+    }
+    case 'ideas': {
+      const text = ` ${(typeof v === 'string' ? v : '').toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+      const has = (ph: string) => text.includes(` ${ph.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `);
+      acc = key.a.length ? key.a.filter((alts) => alts.some(has)).length / key.a.length : 1;
+      break;
+    }
+    case 'eareye': {
+      const o = (v && typeof v === 'object' ? v : {}) as { count?: unknown; sorts?: unknown[] };
+      const n = asNumber(o.count);
+      const countAcc = n === null ? 0 : n === key.count ? 1 : Math.abs(n - key.count) === 1 ? 0.5 : 0;
+      const sorts = Array.isArray(o.sorts) ? o.sorts : [];
+      const sortAcc = key.sorts.length ? key.sorts.filter((x, i) => sorts[i] === x).length / key.sorts.length : 1;
+      acc = 0.5 * countAcc + 0.5 * sortAcc;
+      break;
+    }
+    case 'lanes': {
+      const o = (v && typeof v === 'object' ? v : {}) as { probes?: unknown[]; finals?: unknown[]; order?: unknown };
+      const st = part.lanes;
+      const kindOf = (lane: number) => st?.lanes[lane]?.kind ?? 'str';
+      const scores: number[] = [];
+      key.probes.forEach((want, i) => {
+        const k = kindOf(st?.probes[i]?.lane ?? 0);
+        scores.push(laneNorm(k, o.probes?.[i]) === laneNorm(k, want) ? 1 : 0);
+      });
+      key.finals.forEach((want, j) => {
+        const k = kindOf(j);
+        scores.push(laneNorm(k, o.finals?.[j]) === laneNorm(k, want) ? 1 : 0);
+      });
+      scores.push(scorePart({ t: 'order', a: key.order }, part, o.order ?? null, null));
+      acc = scores.reduce((s, x) => s + x, 0) / scores.length;
+      break;
+    }
+    case 'none': acc = 1; break;
   }
   return acc;
 }
@@ -125,28 +222,36 @@ export function scorePart(key: PartKey, part: Part, v: unknown, rt?: number | nu
 export interface ItemScore { acc: number; points: number; max: number; correct: boolean; fast: number; timed: number; rts: number[] }
 
 export function scoreItem(item: PublicItem, key: ItemKey, resp?: ItemResponse): ItemScore {
-  const w = LEVEL_WEIGHT[item.level];
+  const w = levelWeight(item.level);
   const accs: number[] = [];
   let fast = 0, timed = 0;
   const rts: number[] = [];
   item.parts.forEach((p, i) => {
     const k = key.parts[i];
+    if (k.t === 'none') return; // paced resets and self-reports aren't scored
     const v = resp?.v?.[i];
     const rt = resp?.rt?.[i] ?? null;
-    accs.push(resp ? scorePart(k, p, v === undefined ? null : v, rt, resp.conf?.[i] ?? null) : 0);
+    accs.push(resp ? scorePart(k, p, v === undefined ? null : v, rt) : 0);
     if ((p.ui === 'choice' || p.ui === 'direction') && typeof rt === 'number') {
       timed++; rts.push(rt);
       if (rt < FAST_RT_MS) fast++;
     }
   });
   if (item.interrupt && key.interrupt) {
-    accs.push(resp ? scorePart(key.interrupt, item.interrupt.part, resp.iv ?? null, resp.irt ?? null, null) : 0);
+    accs.push(resp ? scorePart(key.interrupt, item.interrupt.part, resp.iv ?? null, resp.irt ?? null) : 0);
   }
+  item.interrupts?.forEach((ip, j) => {
+    const k = key.interrupts?.[j];
+    if (k) accs.push(resp ? scorePart(k, ip.part, resp.ivs?.[j] ?? null, resp.irts?.[j] ?? null) : 0);
+  });
   const acc = accs.length ? accs.reduce((s, a) => s + a, 0) / accs.length : 0;
   return { acc, points: acc * w, max: w, correct: acc >= 0.999, fast, timed, rts };
 }
 
 export interface MissedItem { itemId: string; ref: ItemRef; q: string; answer: string }
+
+/** What a session showed about one game: the ladder's settled level, or a fixed item's outcome. */
+export interface GameResult { game: string; measured: number }
 
 export interface BlockSummary {
   idx: number;
@@ -159,7 +264,15 @@ export interface BlockSummary {
   timed: number;
   answered: number;
   total: number;
+  /** Answered items that didn't count as solved (accuracy under OK_ACC). */
+  failed?: number;
   missed: MissedItem[];
+  /** Per-game levels measured in this block (problem sets and wiki recall). */
+  games?: GameResult[];
+  /** Highest set level reached per game (for the brief). */
+  peaks?: Record<string, number>;
+  /** Submitted set levels didn't follow the ladder: the block scores zero. */
+  tampered?: boolean;
 }
 
 export function answerText(part: Part, key: PartKey): string {
@@ -174,6 +287,17 @@ export function answerText(part: Part, key: PartKey): string {
     case 'stream': return `${key.targets.length} targets`;
     case 'words': return key.a.join(', ');
     case 'sort': return 'follow the current rule';
+    case 'rewrite': { const w = key.text.split(/\s+/); return w.length > 40 ? `${w.slice(0, 40).join(' ')}…` : key.text; }
+    case 'seq': return key.a.join(', ');
+    case 'ospan': return `Letters ${key.letters.join(' ')}`;
+    case 'track': return `Equations: ${key.truths.map((t) => (t ? 'true' : 'false')).join(', ')}`;
+    case 'storm': return `${key.targets.length} targets`;
+    case 'timers': return 'keep every timer running and solve the puzzles';
+    case 'market': return part.market?.causes[key.a] ?? String(key.a);
+    case 'ideas': return key.a.map((x) => x[0]).join('; ');
+    case 'eareye': return `${key.count} numbers above 50`;
+    case 'lanes': return `Final values: ${key.finals.map((f, j) => `${part.lanes?.lanes[j]?.name ?? j} = ${f}`).join(', ')}`;
+    case 'none': return '';
   }
 }
 
@@ -187,7 +311,7 @@ function median(xs: number[]): number | null {
 export function scoreBlock(block: BlockPublic, keys: BlockKeys, responses: Record<string, ItemResponse>): BlockSummary {
   const sum: BlockSummary = {
     idx: block.idx, scored: block.scored, points: 0, max: 0, systems: {}, rtMedian: null,
-    fast: 0, timed: 0, answered: 0, total: block.items.length, missed: [],
+    fast: 0, timed: 0, answered: 0, total: block.items.length, failed: 0, missed: [],
   };
   const rts: number[] = [];
   for (const item of block.items) {
@@ -196,12 +320,15 @@ export function scoreBlock(block: BlockPublic, keys: BlockKeys, responses: Recor
     const resp = responses[item.id];
     const s = scoreItem(item, key, resp);
     if (resp) sum.answered++;
+    if (resp && s.acc < OK_ACC && key.parts.some((p) => p.t !== 'none')) sum.failed!++;
     sum.points += s.points; sum.max += s.max;
     sum.fast += s.fast; sum.timed += s.timed; rts.push(...s.rts);
     const sys = (sum.systems[item.system] ??= { c: 0, n: 0 });
     sys.n++; sys.c += s.acc;
-    if (resp && !s.correct && sum.missed.length < 5 && keys.refs[item.id]) {
-      const pi = item.parts.findIndex((p, i) => scorePart(key.parts[i], p, resp.v?.[i] ?? null, resp.rt?.[i] ?? null, null) < 0.999);
+    // only items that can be rebuilt later (seeded or curated) go to the review queue
+    const ref = keys.refs[item.id];
+    if (resp && !s.correct && sum.missed.length < 5 && ref && (ref.seed || ref.curatedId)) {
+      const pi = item.parts.findIndex((p, i) => scorePart(key.parts[i], p, resp.v?.[i] ?? null, resp.rt?.[i] ?? null) < 0.999);
       const part = item.parts[Math.max(0, pi)];
       sum.missed.push({
         itemId: item.id, ref: keys.refs[item.id],
@@ -240,7 +367,53 @@ export function sessionTotals(mode: Mode, scoredMax: number, summaries: BlockSum
   };
 }
 
-/** Maximum possible points of the scored blocks of a session. */
-export function scoredMaxOf(blocks: BlockPublic[]): number {
-  return blocks.filter((b) => b.scored).reduce((s, b) => s + b.items.reduce((t, it) => t + LEVEL_WEIGHT[it.level], 0), 0);
+/** Typical item weight for a set item whose level isn't known yet (block never played). */
+const SET_ITEM_WEIGHT = levelWeight(5);
+
+/** Maximum points of the scored blocks of a session. Submitted blocks count the items actually
+ *  played (adaptive sets vary in length); unsubmitted blocks count an estimate, so they score zero. */
+export function scoredMaxOf(blocks: BlockPublic[], summaries: BlockSummary[] = []): number {
+  const done = new Map(summaries.map((s) => [s.idx, s]));
+  return blocks.filter((b) => b.scored).reduce((s, b) => {
+    const sum = done.get(b.idx);
+    if (sum) return s + sum.max;
+    const fixed = b.items.reduce((t, it) => t + levelWeight(it.level), 0);
+    const sets = (b.sets ?? []).reduce((t, st) => t + st.maxItems * SET_ITEM_WEIGHT, 0);
+    return s + fixed + sets;
+  }, 0);
+}
+
+/** One section (block) of a finished quiz, on the same scale as the session's points. */
+export interface SectionScore {
+  title: string; scored: boolean;
+  points: number; max: number;
+  /** Level-weighted accuracy 0..1; null when nothing was answered. */
+  acc: number | null;
+  answered: number; failed: number; total: number;
+}
+
+/** Whole numbers close to `xs` that still add up to the rounded total (largest remainder). */
+function roundToSum(xs: number[]): number[] {
+  const out = xs.map(Math.floor);
+  let left = Math.round(xs.reduce((s, x) => s + x, 0)) - out.reduce((s, x) => s + x, 0);
+  const order = xs.map((x, i) => [x - out[i], i]).sort((a, b) => b[0] - a[0]);
+  for (const [, i] of order) { if (left <= 0) break; out[i]++; left--; }
+  return out;
+}
+
+/** Section by section scores. Scored sections add up to the session's points; sections that weren't reached score zero. */
+export function sectionScores(mode: Mode, blocks: BlockPublic[], summaries: BlockSummary[]): SectionScore[] {
+  const done = new Map(summaries.map((s) => [s.idx, s]));
+  const rows = blocks.filter((b) => b.items.length || b.sets?.length).map((b) => {
+    const sum = done.get(b.idx);
+    const scored = sum?.scored ?? b.scored;
+    return { b, sum, scored, points: scored ? sum?.points ?? 0 : 0, max: scored ? scoredMaxOf([b], summaries) : 0 };
+  });
+  const k = MODE_MAX[mode] / (rows.reduce((s, r) => s + r.max, 0) || 1);
+  const points = roundToSum(rows.map((r) => r.points * k)), max = roundToSum(rows.map((r) => r.max * k));
+  return rows.map(({ b, sum, scored }, i) => ({
+    title: b.title, scored, points: points[i], max: max[i],
+    acc: sum && sum.answered > 0 && sum.max > 0 ? Math.round((sum.points / sum.max) * 100) / 100 : null,
+    answered: sum?.answered ?? 0, failed: sum?.failed ?? 0, total: sum?.total ?? 0,
+  }));
 }

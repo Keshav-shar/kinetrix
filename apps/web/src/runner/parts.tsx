@@ -1,10 +1,12 @@
-// One component per answer type. Each reports (value, rtMs, confidence?) exactly once via onDone.
+// One component per answer type. Each reports (value, rtMs) exactly once via onDone.
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { Part, PartKey, Token } from '@engine/types.ts';
+import { FaceSvg } from './visuals.tsx';
+import { DotsPart, EarEyePart, ExplainPart, GridPickPart, LanesPart, MarketPart, NBackPart, OSpanPart, PausePart, ShapesPart, SpanPart, StormPart, TimersPart, TrackPart } from './parts2.tsx';
 
 export interface PartProps {
   part: Part;
-  onDone: (v: unknown, rt: number | null, conf?: number | null) => void;
+  onDone: (v: unknown, rt: number | null) => void;
   /** Only provided where feedback is allowed (Ignite, silent rule). */
   feedbackKey?: PartKey;
   onFeedback?: (ok: boolean) => void;
@@ -32,16 +34,12 @@ function useWindow(windowMs: number | undefined, onExpire: () => void) {
   return fired;
 }
 
-const CONF = [{ v: 0.25, l: 'Guessing' }, { v: 0.5, l: 'Unsure' }, { v: 0.75, l: 'Fairly sure' }, { v: 0.95, l: 'Certain' }];
-
 export function ChoicePart({ part, onDone, feedbackKey, onFeedback }: PartProps) {
   const t0 = useRef(now());
-  const [picked, setPicked] = useState<{ i: number; rt: number } | null>(null);
-  const fired = useWindow(part.windowMs, () => onDone(null, null, null));
+  const fired = useWindow(part.windowMs, () => onDone(null, null));
   const choose = (i: number) => {
-    if (fired.current || picked) return;
+    if (fired.current) return;
     const rt = Math.round(now() - t0.current);
-    if (part.confidence) { setPicked({ i, rt }); return; }
     fired.current = true;
     if (feedbackKey?.t === 'one') onFeedback?.(feedbackKey.a === i || !!feedbackKey.alt?.includes(i));
     onDone(i, rt);
@@ -54,18 +52,10 @@ export function ChoicePart({ part, onDone, feedbackKey, onFeedback }: PartProps)
     <div className="part">
       <p className="q">{part.q}</p>
       <Tokens tokens={part.tokens} />
-      {!picked ? (
-        <div className={`options ${(part.options?.length ?? 0) > 4 ? 'grid' : ''}`}>
-          {part.options?.map((o, i) => <button key={i} className="opt" onClick={() => choose(i)}><kbd>{i + 1}</kbd>{o}</button>)}
-        </div>
-      ) : (
-        <div className="confidence">
-          <p className="hint">How sure are you about “{part.options?.[picked.i]}”? Honest confidence scores best.</p>
-          <div className="options row">
-            {CONF.map((c) => <button key={c.v} className="opt" onClick={() => { fired.current = true; onDone(picked.i, picked.rt, c.v); }}>{c.l}</button>)}
-          </div>
-        </div>
-      )}
+      {part.face && <div className="face-q"><FaceSvg f={part.face} size={140} /></div>}
+      <div className={`options ${(part.options?.length ?? 0) > 4 ? 'grid' : ''}`}>
+        {part.options?.map((o, i) => <button key={i} className="opt" onClick={() => choose(i)}><kbd>{i + 1}</kbd>{o}</button>)}
+      </div>
       {part.windowMs ? <div className="window" style={{ animationDuration: `${part.windowMs}ms` }} /> : null}
     </div>
   );
@@ -319,10 +309,38 @@ export function SortPart({ part, onDone, feedbackKey }: PartProps) {
   );
 }
 
+/** Word-for-word rewrite of a hidden passage: one box per original sentence. Pasting is blocked. */
+export function RewritePart({ part, onDone }: PartProps) {
+  const t0 = useRef(now());
+  const n = Math.max(1, part.lines ?? 1);
+  const [lines, setLines] = useState<string[]>(() => Array(n).fill(''));
+  const words = lines.join(' ').split(/\s+/).filter(Boolean).length;
+  const block = (e: { preventDefault: () => void }) => e.preventDefault();
+  return (
+    <form className="part rewrite" onSubmit={(e) => { e.preventDefault(); onDone(lines.map((l) => l.trim()), Math.round(now() - t0.current)); }}>
+      <p className="q">{part.q}</p>
+      <ol className="rewrite-lines">
+        {lines.map((l, i) => (
+          <li key={i}>
+            <label className="sr-only" htmlFor={`rw${i}`}>Sentence {i + 1}</label>
+            <textarea id={`rw${i}`} rows={2} value={l} autoFocus={i === 0} spellCheck={false} autoCorrect="off" autoCapitalize="off" autoComplete="off"
+              onPaste={block} onDrop={block}
+              onChange={(e) => setLines((xs) => xs.map((x, j) => (j === i ? e.target.value : x)))} />
+          </li>
+        ))}
+      </ol>
+      <p className="hint small">{words} words typed. Unsure of a sentence? Write what you remember and keep going.</p>
+      <button className="primary">Submit rewrite</button>
+    </form>
+  );
+}
+
 export function PartView(props: PartProps) {
   const C = useMemo(() => ({
     choice: ChoicePart, multi: MultiPart, numeric: NumericPart, order: OrderPart, tag: TagPart, recall: RecallPart,
-    direction: DirectionPart, wait: WaitPart, stream: StreamPart, sort: SortPart,
+    direction: DirectionPart, wait: WaitPart, stream: StreamPart, sort: SortPart, rewrite: RewritePart,
+    gridpick: GridPickPart, nback: NBackPart, span: SpanPart, ospan: OSpanPart, shapes: ShapesPart, dots: DotsPart, track: TrackPart,
+    storm: StormPart, timers: TimersPart, market: MarketPart, explain: ExplainPart, eareye: EarEyePart, pause: PausePart, lanes: LanesPart,
   })[props.part.ui], [props.part.ui]);
   return <C {...props} />;
 }

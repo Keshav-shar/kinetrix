@@ -6,6 +6,7 @@ import { execSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { BlockPublic, ItemResponse, SessionPublic } from '../supabase/functions/_shared/engine/index.ts';
+import { perfectValue, playSets } from '../tests/memoryStore.ts';
 
 const status = JSON.parse(execSync('npx supabase status -o json', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
 const URL_ = status.API_URL as string;
@@ -46,15 +47,18 @@ const quiz = (token: string, body: Record<string, unknown>, now: Date) =>
 
 const FORBIDDEN = /"(keys|key|answer|targets|goAt)"\s*:/;
 
-function perfectResponses(b: BlockPublic, keys: any): Record<string, ItemResponse> {
-  return Object.fromEntries(b.items.map((it) => {
+/** Perfect answers to fixed items, plus every problem set played perfectly on the ladder. */
+function perfectResponses(b: BlockPublic, keys: any, start: Record<string, number>, cap: number): Record<string, ItemResponse> {
+  const fixed = Object.fromEntries(b.items.map((it) => {
     const k = keys.keys[it.id];
     return [it.id, {
-      v: k.parts.map((p: any) => (p.t === 'wait' ? (p.goAt === null ? null : p.goAt + 50) : p.t === 'stream' ? p.targets : p.a)),
+      v: k.parts.map(perfectValue),
       iv: k.interrupt?.t === 'one' ? k.interrupt.a : undefined, irt: 2000,
-      rt: it.parts.map(() => 500), conf: it.parts.map(() => 1),
+      ivs: k.interrupts?.map((x: any) => (x.t === 'one' ? x.a : undefined)), irts: k.interrupts?.map(() => 2000),
+      rt: it.parts.map(() => 500),
     }];
   }));
+  return { ...fixed, ...playSets(b, start, cap, true) };
 }
 
 async function main() {
@@ -111,7 +115,7 @@ async function main() {
     check('no answer keys in the served session', leaks.length === 0, `${leaks.length} items leak`);
     const scoredWithKeys = session.blocks.filter((x) => x.scored).flatMap((x) => x.items).filter((it) => it.clientKey && it.game !== 'silent-rule');
     check('scored items never carry client keys (except silent rule)', scoredWithKeys.length === 0);
-    console.log(`    session type ${session.type}: ${session.blocks.map((x) => `${x.kind}(${x.items.length})`).join(' → ')}`);
+    console.log(`    session type ${session.type}: ${session.blocks.map((x) => `${x.kind}(${x.items.length}+${x.sets?.length ?? 0} sets)`).join(' → ')}`);
 
     const resumed = await quiz(a.token, { action: 'start', mode: 30 }, t0);
     check('second start resumes the same attempt', resumed.json?.resumed === true);
@@ -128,7 +132,7 @@ async function main() {
       if (blk.kind === 'close' || blk.kind === 'review') break;
       const keys = blk.kind === 'due' ? due.find((d: any) => d.block.idx === blk.idx)?.keys : keysRow.keys['30'].blocks[blk.idx];
       t += blk.minutes * 60_000 * 0.6;
-      const r = await quiz(a.token, { action: 'submit', date: today, blockIdx: blk.idx, responses: perfectResponses(blk, keys) }, new Date(t));
+      const r = await quiz(a.token, { action: 'submit', date: today, blockIdx: blk.idx, responses: perfectResponses(blk, keys, sA.json.ladderStart, sA.json.ladderCap) }, new Date(t));
       if (r.status !== 200) { check(`submit block ${blk.idx} (${blk.kind})`, false, JSON.stringify(r.json)); break; }
       if (FORBIDDEN.test(JSON.stringify(r.json))) check(`submit ${blk.idx} leaks no keys`, false);
     }
@@ -141,6 +145,8 @@ async function main() {
     const mine = await rest(`/rest/v1/results?select=*&quiz_date=eq.${today}`, { token: a.token });
     check('user can read own result', mine.json?.length === 1);
     check('result row is small (< 1 KB)', JSON.stringify(mine.json?.[0] ?? {}).length < 1024, `${JSON.stringify(mine.json?.[0] ?? {}).length} bytes`);
+    const secA = await rest('/rest/v1/latest_quiz_sections?select=*', { token: a.token });
+    check('user can read the latest quiz by section', secA.json?.length === 1 && secA.json[0].quiz_date === today && secA.json[0].sections.reduce((s: number, x: any) => s + x.points, 0) === 1000, JSON.stringify(secA.json));
     const again = await quiz(a.token, { action: 'start', mode: 30 }, t0);
     check('second attempt the same day is refused', again.json?.error === 'done');
 
@@ -156,6 +162,9 @@ async function main() {
     check('ending early saves a partial result', finB.status === 200 && finB.json?.endedEarly === true);
     const otherRes = await rest(`/rest/v1/results?select=*&user_id=eq.${a.id}`, { token: b.token });
     check("user B cannot read user A's results", Array.isArray(otherRes.json) && otherRes.json.length === 0);
+
+    const secB = await rest(`/rest/v1/latest_quiz_sections?select=*&user_id=eq.${a.id}`, { token: b.token });
+    check("user B cannot read user A's sections", Array.isArray(secB.json) && secB.json.length === 0);
 
     console.log('\nLeaderboard');
     const wk = today;

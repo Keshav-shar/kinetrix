@@ -1,6 +1,7 @@
 // Sign in / sign up (Supabase Auth), onboarding and settings.
 import { useState } from 'react';
-import { supabase, type Profile, type Settings as S } from '../api.ts';
+import { supabase, type AudioMode, type Profile, type Settings as S } from '../api.ts';
+import { AUDIO_MODES } from '../audio.ts';
 import { downloadIcs, localTime } from '../comfort.tsx';
 
 type AuthMode = 'in' | 'up' | 'forgot';
@@ -127,7 +128,7 @@ export function NewPassword({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function Onboard({ quizUtcTime, onDone }: { quizUtcTime: string; onDone: () => void }) {
+export function Onboard({ quizUtcTime, allDay = false, onDone }: { quizUtcTime: string; allDay?: boolean; onDone: () => void }) {
   const [handle, setHandle] = useState('');
   const [age, setAge] = useState(false);
   const [sound, setSound] = useState(false);
@@ -153,7 +154,9 @@ export function Onboard({ quizUtcTime, onDone }: { quizUtcTime: string; onDone: 
         <label className="check"><input type="checkbox" checked={reduced} onChange={(e) => setReduced(e.target.checked)} /> Reduce motion</label>
         <label className="check"><input type="checkbox" required checked={age} onChange={(e) => setAge(e.target.checked)} /> I am 13 or older and understand Kinetrix is practice, not medical treatment</label>
         <div className="notice">
-          <p>The daily session opens for everyone at <strong>{localTime(quizUtcTime)}</strong> your time, and you can start any time in the next 60 minutes.</p>
+          {allDay
+            ? <p>There's one new session each day. You can start it <strong>any time during the day</strong>, once.</p>
+            : <p>The daily session opens for everyone at <strong>{localTime(quizUtcTime)}</strong> your time, and you can start any time in the next 60 minutes.</p>}
           <p>Your first 14 days are calm baseline weeks: you play normally but aren't ranked yet.</p>
           <button type="button" className="ghost" onClick={() => downloadIcs(quizUtcTime)}>Add daily time to my calendar</button>
         </div>
@@ -190,7 +193,24 @@ export function Settings({ profile, quizUtcTime, onSaved }: { profile: Profile; 
             <option value={20}>20 minutes</option><option value={30}>30 minutes</option>
           </select>
         </label>
+        <fieldset className="stack">
+          <legend>Background audio by section</legend>
+          <p className="hint small">Generated in the browser. Off by default. Focus sounds and binaural beats have no proven effect; pick what you like. Disturb practises working through noise.</p>
+          {([['ignite', 'Ignite'], ['engage', 'Engage and dual task'], ['quiet', 'Quiet blocks (deep, planning, compute)']] as const).map(([sec, label]) => (
+            <label key={sec}>{label}
+              <select value={s.audio?.[sec] ?? 'none'} onChange={(e) => set('audio', { ...s.audio, [sec]: e.target.value as AudioMode })}>
+                {AUDIO_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </label>
+          ))}
+          <label>Volume
+            <input type="range" min={0} max={1} step={0.05} value={s.audio?.volume ?? 0.5} onChange={(e) => set('audio', { ...s.audio, volume: Number(e.target.value) })} />
+          </label>
+        </fieldset>
         <label className="check"><input type="checkbox" checked={!!s.board_opt_out} onChange={(e) => set('board_opt_out', e.target.checked)} /> Hide me from the leaderboard and hide the board</label>
+        {!!s.hideHowTo?.length && (
+          <button type="button" className="ghost" onClick={() => set('hideHowTo', [])}>Show all {s.hideHowTo.length} hidden how-to cards again</button>
+        )}
         <button className="primary" onClick={save}>{saved ? 'Saved' : 'Save'}</button>
         <button className="ghost" onClick={() => downloadIcs(quizUtcTime)}>Download calendar reminder (.ics)</button>
         <button className="ghost" onClick={() => supabase.auth.signOut()}>Sign out</button>

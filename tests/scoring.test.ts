@@ -60,12 +60,21 @@ describe('scorePart', () => {
     expect(scorePart({ t: 'words', a: ['apple', 'key'] }, p, ['apple', 'apple'])).toBe(0.5);
     expect(scorePart({ t: 'words', a: ['54321'] }, p, ['54322'])).toBe(0); // digit strings need an exact match
   });
-  it('calibration blends correctness with honest confidence', () => {
-    const p: Part = { ...choice, confidence: true };
-    expect(scorePart({ t: 'one', a: 0 }, p, 0, null, 1)).toBe(1);
-    expect(scorePart({ t: 'one', a: 0 }, p, 1, null, 1)).toBe(0);
-    expect(scorePart({ t: 'one', a: 0 }, p, 1, null, 0)).toBe(0.5);
-    expect(scorePart({ t: 'one', a: 0 }, p, 0, null, 0.5)).toBeCloseTo(0.875);
+  it('evidence market: correctness, discounted by points spent on clues', () => {
+    const p: Part = { ui: 'market', q: 'x', market: { budget: 100, causes: ['a', 'b'], clues: [{ label: 'c', cost: 20, text: '' }] } };
+    expect(scorePart({ t: 'market', a: 1, useless: 0 }, p, { bought: [], pick: 1 })).toBe(1);
+    expect(scorePart({ t: 'market', a: 1, useless: 0 }, p, { bought: [0], pick: 1 })).toBeCloseTo(0.9);
+    expect(scorePart({ t: 'market', a: 1, useless: 0 }, p, { bought: [], pick: 0 })).toBe(0);
+  });
+  it('parallel lanes: probes, final values (case and spaces ignored) and update order', () => {
+    const p: Part = {
+      ui: 'lanes', q: 'x',
+      lanes: { lanes: [{ name: 'A', kind: 'num', start: '3' }, { name: 'B', kind: 'str', start: '"ka"' }], steps: [], stepMs: 1000, probes: [{ after: 3, lane: 0 }], orderSegs: ['x', 'y', 'z'] },
+    };
+    const key = { t: 'lanes' as const, probes: ['7'], finals: ['-4', 'karo'], order: [2, 0, 1] };
+    expect(scorePart(key, p, { probes: ['7'], finals: ['−4', 'Ka Ro'], order: [2, 0, 1] })).toBe(1);
+    expect(scorePart(key, p, { probes: ['8'], finals: ['-4', 'karo'], order: [2, 0, 1] })).toBe(0.75);
+    expect(scorePart(key, p, {})).toBe(0);
   });
 });
 
@@ -86,13 +95,16 @@ describe('session totals', () => {
 });
 
 describe('progression and safety', () => {
-  it('levels: up after two sessions >= 80%, down after two < 60%', () => {
-    let l = updateLevels({}, { wm: { acc: 0.85, n: 4 } });
-    l = updateLevels(l, { wm: { acc: 0.9, n: 4 } });
-    expect(l.wm!.level).toBe(2);
-    l = updateLevels(l, { wm: { acc: 0.5, n: 4 } });
-    l = updateLevels(l, { wm: { acc: 0.4, n: 4 } });
-    expect(l.wm!.level).toBe(1);
+  it('working levels move halfway toward what each session measured; systems follow their games', () => {
+    const sys = (g: string) => (g === 'mental-maths' ? 'number' as const : 'wm' as const);
+    let l = updateLevels({}, { number: { acc: 0.8, n: 6 } }, [{ game: 'mental-maths', measured: 7 }], sys);
+    expect(l.games!['mental-maths'].work).toBe(7);
+    l = updateLevels(l, { number: { acc: 0.5, n: 6 } }, [{ game: 'mental-maths', measured: 3 }], sys);
+    expect(l.games!['mental-maths'].work).toBe(5);
+    expect(l.number!.level).toBe(5);
+    expect(l.number!.recent).toEqual([0.8, 0.5]);
+    l = updateLevels(l, {}, [{ game: 'mental-maths', measured: 20 }], sys);
+    expect(l.games!['mental-maths'].work).toBe(7); // measured capped at 9
   });
   it('review queue respects the cap and spacing', () => {
     const missed = [1, 2, 3, 4].map((i) => ({ itemId: `${i}`, ref: { game: 'matrix', level: 1 as const, seed: `${i}` }, q: '', answer: '' }));

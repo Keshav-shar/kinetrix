@@ -3,9 +3,13 @@
 // hide behind its own logic.
 import { describe, expect, it } from 'vitest';
 import { GAMES, Rng, type GenOut, type Level, type PartKey } from '../supabase/functions/_shared/engine/index.ts';
+import { foldsToCube, normShape, rotations, mirror, shapeKey, type Cells } from '../supabase/functions/_shared/engine/solvers.ts';
+import { PRECISION } from '../supabase/functions/_shared/engine/data/precision.ts';
+import { PASSAGES } from '../supabase/functions/_shared/engine/data/passages.ts';
+import { MARKET_CAUSES, MARKET_USELESS } from '../supabase/functions/_shared/engine/generators/extra.ts';
 
-const SEEDS = Number(process.env.KX_SEEDS ?? 2500); // per generator (spread over 4 levels); KX_SEEDS=10000 for the full run
-const SLOW: Record<string, number> = { 'mini-grid': 0.25, 'digit-cipher': 0.25, 'rare-target': 0.1, 'knights-knaves': 0.5 };
+const SEEDS = Number(process.env.KX_SEEDS ?? 2500); // per generator (spread over levels 1–10); KX_SEEDS=10000 for the full run
+const SLOW: Record<string, number> = { 'mini-grid': 0.25, 'digit-cipher': 0.25, 'rare-target': 0.1, 'knights-knaves': 0.5, 'dot-tracker': 0.2, 'track-and-judge': 0.4 };
 
 const one = (k: PartKey) => { if (k.t !== 'one') throw new Error('expected one'); return k.a; };
 const num = (k: PartKey) => { if (k.t !== 'num') throw new Error('expected num'); return k.a; };
@@ -22,7 +26,7 @@ function structural(g: GenOut) {
   g.parts.forEach((p, i) => {
     const k = g.key.parts[i];
     if (p.options) expect(new Set(p.options).size).toBe(p.options.length);
-    if (k.t === 'one') { expect(k.a).toBeGreaterThanOrEqual(0); expect(k.a).toBeLessThan(p.options!.length); }
+    if (k.t === 'one') { expect(k.a).toBeGreaterThanOrEqual(0); expect(k.a).toBeLessThan((p.options ?? p.grid?.cells)!.length); }
     if (k.t === 'set') for (const x of k.a) expect(x).toBeLessThan(p.options!.length);
     if (k.t === 'num') expect(Number.isFinite(k.a)).toBe(true);
   });
@@ -36,10 +40,10 @@ function interpretRegister(lines: string[]): Record<string, number> {
   const env: Record<string, number> = {};
   for (const l of lines) {
     let m;
-    if ((m = l.match(/^([A-C]) = (\d+)$/))) env[m[1]] = +m[2];
-    else if ((m = l.match(/^swap ([A-C]) and ([A-C])$/))) [env[m[1]], env[m[2]]] = [env[m[2]], env[m[1]]];
-    else if ((m = l.match(/^([A-C]) = \1 \+ (\d+)$/))) env[m[1]] += +m[2];
-    else if ((m = l.match(/^([A-C]) = \1 ([+−×]) ([A-C])$/))) {
+    if ((m = l.match(/^([A-D]) = (\d+)$/))) env[m[1]] = +m[2];
+    else if ((m = l.match(/^swap ([A-D]) and ([A-D])$/))) [env[m[1]], env[m[2]]] = [env[m[2]], env[m[1]]];
+    else if ((m = l.match(/^([A-D]) = \1 \+ (\d+)$/))) env[m[1]] += +m[2];
+    else if ((m = l.match(/^([A-D]) = \1 ([+−×]) ([A-D])$/))) {
       const [x, op, y] = [m[1], m[2], m[3]];
       env[x] = op === '+' ? env[x] + env[y] : op === '−' ? env[x] - env[y] : env[x] * env[y];
     } else throw new Error(`unparsed line ${l}`);
@@ -224,11 +228,11 @@ const CHECKS: Record<string, Check> = {
   },
   'register-machine': (g) => {
     const env = interpretRegister(g.stage!.lines!);
-    g.parts.forEach((p, i) => expect(num(g.key.parts[i])).toBe(env[p.q.match(/of ([A-C])\?/)![1]]));
+    g.parts.forEach((p, i) => expect(num(g.key.parts[i])).toBe(env[p.q.match(/of ([A-D])\?/)![1]]));
   },
   'interrupt-resume': (g) => {
     const env = interpretRegister(g.stage!.lines!);
-    g.parts.forEach((p, i) => expect(num(g.key.parts[i])).toBe(env[p.q.match(/of ([A-C])\?/)![1]]));
+    g.parts.forEach((p, i) => expect(num(g.key.parts[i])).toBe(env[p.q.match(/of ([A-D])\?/)![1]]));
     const [load, thr] = nums(g.interrupt!.part.q);
     expect(one(g.key.interrupt!)).toBe(load >= thr ? 0 : 1);
   },
@@ -236,8 +240,13 @@ const CHECKS: Record<string, Check> = {
     const lines = g.stage!.lines!;
     const total = lines.filter((l) => l.startsWith('Add:')).reduce((s, l) => s + Number(l.replace('Add: ', '').replace('−', '-')), 0);
     expect(num(g.key.parts[0])).toBe(total);
-    const blocking = /approve the PR\. Release is today|demo at 4 pm|sign the file|users are affected now/;
-    expect(set(g.key.parts[1])).toEqual(g.parts[1].options!.map((o, i) => (blocking.test(o) ? i : -1)).filter((i) => i >= 0));
+    const said = new Map(lines.filter((l) => !l.startsWith('Add:')).map((l) => { const m = /^(\w+): “(.+)”$/.exec(l)!; return [m[2], m[1]] as const; }));
+    expect(g.parts.length).toBeGreaterThanOrEqual(3);
+    g.parts.slice(1).forEach((p, i) => {
+      const q = /^Who said “(.+)”\?$/.exec(p.q)![1];
+      expect(p.options![one(g.key.parts[i + 1])]).toBe(said.get(q));
+      expect(new Set(p.options).size).toBe(p.options!.length);
+    });
   },
   'latest-in-category': (g) => {
     const lines = g.stage!.lines!;
@@ -248,10 +257,11 @@ const CHECKS: Record<string, Check> = {
     });
   },
   'backward-span': (g) => expect((g.key.parts[0] as { a: string[] }).a[0]).toBe(g.stage!.lines!.slice().reverse().join('')),
-  'silent-rule': (g) => {
+  'silent-rule': (g, level) => {
     const { cards, piles } = g.parts[0].sort!; const a = (g.key.parts[0] as { a: number[] }).a;
-    const seg = Math.ceil(cards.length / 3);
-    for (let s = 0; s < 3; s++) {
+    const nSeg = level >= 8 ? 4 : 3;
+    const seg = Math.ceil(cards.length / nSeg);
+    for (let s = 0; s < nSeg; s++) {
       const idx = [...Array(cards.length).keys()].filter((i) => Math.floor(i / seg) === s);
       const attrs = (['color', 'shape', 'count'] as const).filter((at) => idx.every((i) => piles[a[i]][at] === cards[i][at]));
       expect(attrs.length).toBe(1);
@@ -270,7 +280,10 @@ const CHECKS: Record<string, Check> = {
   },
   'number-series': checkSeries,
   matrix: (g) => {
-    const rows = g.stage!.text!.split('\n').slice(1).map((r) => nums(r));
+    const t = g.stage!.table!;
+    expect(t.rows.length).toBe(3);
+    expect(t.rows[2][2]).toBe('?');
+    const rows = t.rows.map((r) => r.map(Number));
     const lib = [
       (a: number, b: number) => a * b, (a: number, b: number) => a + b, (a: number, b: number) => a - b, (a: number, b: number) => b - a,
       (a: number, b: number) => a * b - a, (a: number, b: number) => a * b - b, (a: number, b: number) => a * b + 1, (a: number, b: number) => a * b - 1,
@@ -324,7 +337,8 @@ const CHECKS: Record<string, Check> = {
     if ((m = c.match(/^x = (\d+)\nfor i = 1 to (\d+):\n {4}x = (\d+)·x \+ i/))) { let x = +m[1]; for (let i = 1; i <= +m[2]; i++) x = +m[3] * x + i; ans = x; }
     else if ((m = c.match(/for i = 1 to (\d+):[\s\S]*s − (\d+)/))) { let s = 0; for (let i = 1; i <= +m[1]; i++) s += i % 2 === 0 ? i : -m[2]; ans = s; }
     else if ((m = c.match(/^x = (\d+); y = (\d+)\nrepeat (\d+) times/))) { let x = +m[1], y = +m[2]; for (let i = 0; i < +m[3]; i++) { const t = x; x = y; y = t + y; } ans = x; }
-    else { m = c.match(/^x = (\d+); count/)!; let x = +m[1], n = 0; while (x !== 1) { x = x % 2 ? 3 * x + 1 : x / 2; n++; } ans = n; }
+    else if ((m = c.match(/^x = (\d+); count/))) { let x = +m[1], n = 0; while (x !== 1) { x = x % 2 ? 3 * x + 1 : x / 2; n++; } ans = n; }
+    else { m = c.match(/^s = 0\nfor i = 1 to (\d+):\n {4}for j = 1 to i:\n {8}if \(i \+ j\) is a multiple of (\d+): s = s \+ j/)!; let s = 0; for (let i = 1; i <= +m[1]; i++) for (let j = 1; j <= i; j++) if ((i + j) % +m[2] === 0) s += j; ans = s; }
     expect(num(g.key.parts[0])).toBe(ans);
   },
   'fewest-weighings': (g) => {
@@ -383,6 +397,229 @@ const CHECKS: Record<string, Check> = {
   },
 };
 
+// ---- Stage 3 checkers ----
+const evalArith = (e: string): number => {
+  const m3 = e.match(/^\s*(-?\d+)\s*×\s*(\d+)\s*[−-]\s*(\d+)\s*$/); // a × b − c
+  if (m3) return +m3[1] * +m3[2] - +m3[3];
+  const m = e.match(/^\s*(-?\d+)\s*([+−×-])\s*(\d+)\s*$/);
+  if (!m) throw new Error(`unparsed ${e}`);
+  const [a, op, b] = [+m[1], m[2], +m[3]];
+  return op === '+' ? a + b : op === '×' ? a * b : a - b;
+};
+const evalEq = (e: string) => { const [l, r] = e.split('='); return evalArith(l) === Number(r); };
+/** The 11 cube nets drawn independently as pictures. */
+const NET_ART = [
+  '#...|####|#...', '#...|####|.#..', '#...|####|..#.', '#...|####|...#', '.#..|####|.#..', '.#..|####|..#.',
+  '##..|.###|.#..', '##..|.###|..#.', '##..|.###|...#', '##..|.##.|..##', '###..|..###',
+];
+const art = (a: string): Cells => a.split('|').flatMap((row, y) => [...row].flatMap((c, x) => (c === '#' ? [[x, y] as [number, number]] : [])));
+const ALL_NETS = new Set(NET_ART.flatMap((a) => [...rotations(art(a)), ...rotations(mirror(art(a)))].map(shapeKey)));
+const isNet = (s: Cells) => ALL_NETS.has(shapeKey(s));
+const sameFace = (a: object, b: object) => JSON.stringify(a) === JSON.stringify(b);
+
+Object.assign(CHECKS, {
+  'target-storm': (g: GenOut) => {
+    const ev = g.parts[0].storm!.events;
+    const want = ev.map((e, i) => (e.color === 'blue' && e.n % 2 === 1 ? i : -1)).filter((i) => i >= 0);
+    expect(g.key.parts[0]).toEqual({ t: 'storm', targets: want });
+    ev.forEach((e, i) => { if (i) expect(e.at).toBeGreaterThanOrEqual(ev[i - 1].at); expect(e.at + e.ttl).toBeLessThanOrEqual(g.parts[0].storm!.durMs); });
+  },
+  'dot-tracker': (g: GenOut) => {
+    const d = g.parts[0].dots!;
+    const k = Number(g.parts[0].q.match(/the (\d+) dots/)![1]);
+    expect(set(g.key.parts[0])).toEqual(d.targets);
+    expect(d.targets.length).toBe(k);
+    const flat = d.frames.flat(2);
+    expect(d.frames.every((f) => f.length === d.frames[0].length)).toBe(true);
+    expect(Math.min(...flat) >= 0 && Math.max(...flat) <= 1).toBe(true);
+  },
+  'needle-search': (g: GenOut) => {
+    const cells = g.parts[0].grid!.cells;
+    const counts = new Map<string, number>(); for (const c of cells) counts.set(c, (counts.get(c) ?? 0) + 1);
+    const odd = [...counts].filter(([, n]) => n === 1);
+    expect(odd.length).toBe(1);
+    expect(cells[one(g.key.parts[0])]).toBe(odd[0][0]);
+  },
+  'change-hunt': (g: GenOut) => {
+    const a = g.stage!.grid!.cells, b = g.parts[0].grid!.cells;
+    const diff = a.map((x, i) => (x !== b[i] ? i : -1)).filter((i) => i >= 0);
+    expect(diff).toEqual([one(g.key.parts[0])]);
+  },
+  'track-and-judge': (g: GenOut) => {
+    const k = g.key.parts[0]; if (k.t !== 'track') throw new Error('key');
+    expect(k.truths).toEqual(g.parts[0].track!.eqs.map(evalEq));
+  },
+  'three-timers': (g: GenOut) => {
+    const k = g.key.parts[0]; if (k.t !== 'timers') throw new Error('key');
+    g.parts[0].timers!.puzzles.forEach((p, i) => expect(Number(p.options[k.answers[i]])).toBe(evalArith(p.q)));
+    expect(k.durs).toEqual(g.parts[0].timers!.durs);
+  },
+  'ear-and-eye': (g: GenOut) => {
+    const k = g.key.parts[0]; if (k.t !== 'eareye') throw new Error('key');
+    const e = g.parts[0].eareye!;
+    expect(k.count).toBe(e.numbers.filter((x) => x > 50).length);
+    expect(k.sorts).toEqual(e.shapes.map((s) => (s === 'circle' ? 0 : 1)));
+  },
+  'mission-control': (g: GenOut) => {
+    const env = interpretRegister(g.stage!.lines!);
+    g.parts.forEach((p, i) => expect(num(g.key.parts[i])).toBe(env[p.q.match(/value of ([A-D])/)![1]]));
+    const [i1, i2, i3] = g.interrupts!.map((x) => x.part.q);
+    const t1 = +i1.match(/at or above (\d+)%/)![1];
+    const load = (q: string) => +q.match(/CPU at (\d+)%/)![1];
+    const svc = (q: string) => q.match(/ALERT: (\w+) CPU/)![1];
+    const [, vip, t2] = i2.match(/escalate only (\w+) alerts, or any alert at or above (\d+)%/)!;
+    const want = [load(i1) >= t1, svc(i2) === vip || load(i2) >= +t2, svc(i3) === vip || load(i3) >= +t2];
+    expect(g.key.interrupts!.map(one)).toEqual(want.map((u) => (u ? 0 : 1)));
+    for (const x of g.interrupts!) expect(x.at).toBeLessThan(g.stage!.lines!.length);
+  },
+  'operation-span': (g: GenOut) => {
+    const k = g.key.parts[0]; if (k.t !== 'ospan') throw new Error('key');
+    const o = g.parts[0].ospan!;
+    expect(k.eq).toEqual(o.eqs.map(evalEq));
+    expect(k.letters).toEqual(o.letters);
+    expect(new Set(o.letters).size).toBe(o.letters.length);
+  },
+  'maths-nback': (g: GenOut) => {
+    const k = g.key.parts[0]; if (k.t !== 'seq') throw new Error('key');
+    const nb = g.parts[0].nback!;
+    expect(k.a).toEqual(nb.items.map(evalArith).slice(0, nb.items.length - nb.back));
+    expect(g.parts[0].q).toContain(`${nb.back} step`);
+  },
+  'spatial-span': (g: GenOut) => {
+    const k = g.key.parts[0]; if (k.t !== 'seq') throw new Error('key');
+    const sp = g.parts[0].span!;
+    expect(new Set(sp.seq).size).toBe(sp.seq.length);
+    expect(k.a).toEqual(sp.backward ? sp.seq.slice().reverse() : sp.seq);
+    expect(g.parts[0].q.includes('REVERSE')).toBe(sp.backward);
+  },
+  'mental-maths': (g: GenOut) => { expect(num(g.key.parts[0])).toBe(evalArith(g.parts[0].q.replace('= ?', ''))); },
+  'paired-links': (g: GenOut) => {
+    const pairs = Object.fromEntries(g.stage!.lines!.map((l) => l.split('—').map((x) => x.trim().toLowerCase())));
+    expect(num(g.key.parts[0])).toBe(evalArith(g.parts[0].q.replace('Interference:', '').replace('= ?', '')));
+    g.parts.slice(1).forEach((p, i) => {
+      const cue = p.q.match(/^(\S+) was paired/)![1].toLowerCase();
+      const k = g.key.parts[i + 1]; if (k.t !== 'words') throw new Error('key');
+      expect(k.a).toEqual([pairs[cue]]);
+    });
+  },
+  'face-and-name': (g: GenOut) => {
+    const faces = g.stage!.faces!;
+    for (let i = 0; i < faces.length; i++) for (let j = i + 1; j < faces.length; j++) expect(sameFace(faces[i].face, faces[j].face)).toBe(false);
+    g.parts.forEach((p, i) => {
+      const k = g.key.parts[i];
+      if (p.face) expect(p.options![one(k)]).toBe(faces.find((f) => sameFace(f.face, p.face!))!.name);
+    });
+    expect(g.key.parts[g.parts.length - 1].t).toBe('none');
+  },
+  'memory-vault': (g: GenOut) => {
+    const code = g.stage!.lines!.map((l) => l.split('→')[1].trim()).join('');
+    g.parts.slice(0, 3).forEach((p, i) => expect(num(g.key.parts[i])).toBe(evalArith(p.q.replace('Vault puzzle:', '').replace('= ?', ''))));
+    const k = g.key.parts[3]; if (k.t !== 'words') throw new Error('key');
+    expect(k.a).toEqual([[...code].reverse().join('')]);
+  },
+  'rotation-nets': (g: GenOut, level: Level) => {
+    const p = g.parts[0];
+    const ans = one(g.key.parts[0]);
+    expect(p.shapes!.length).toBe(4);
+    expect(new Set(p.shapes!.map((s) => shapeKey(s as Cells))).size).toBe(4);
+    if (level <= 4) {
+      const rotKeys = new Set(rotations(p.target as Cells).map(shapeKey));
+      p.shapes!.forEach((s, i) => expect(rotKeys.has(shapeKey(s as Cells))).toBe(i === ans));
+      expect(shapeKey(p.shapes![ans] as Cells)).not.toBe(shapeKey(normShape(p.target as Cells)));
+    } else {
+      p.shapes!.forEach((s, i) => { expect(isNet(s as Cells)).toBe(i === ans); expect(foldsToCube(s as Cells)).toBe(i === ans); });
+    }
+  },
+  'word-precision': (g: GenOut) => {
+    const it = PRECISION.find((x) => x.s === g.stage!.text)!;
+    expect(g.parts[0].options![one(g.key.parts[0])]).toBe(it.options[it.a]);
+  },
+  'spoken-recall': (g: GenOut) => {
+    const k = g.key.parts[0]; if (k.t !== 'ideas') throw new Error('key');
+    const p = PASSAGES.find((x) => g.stage!.text!.includes(x.text))!;
+    expect(k.a).toEqual(p.ideas);
+  },
+  'liars-boardroom': (g: GenOut) => {
+    const b = g.stage!.bars!;
+    const v: Record<string, number> = Object.fromEntries(b.labels.map((l, i) => [l, b.values[i]]));
+    const total = b.values.reduce((s, x) => s + x, 0);
+    const n = (s: string) => Number(s.replace(/,/g, ''));
+    const ok = g.stage!.text!.split('\n').slice(1).map((line) => {
+      let m;
+      if ((m = line.match(/: (\w+) sold ([\d,]+) units\.$/))) return v[m[1]] === n(m[2]);
+      if ((m = line.match(/: (\w+) sold ([\d,]+) (more|fewer) units than (\w+)\.$/))) return (m[3] === 'more' ? v[m[1]] - v[m[4]] : v[m[4]] - v[m[1]]) === n(m[2]);
+      if ((m = line.match(/: (\w+) and (\w+) together sold ([\d,]+) units\.$/))) return v[m[1]] + v[m[2]] === n(m[3]);
+      if ((m = line.match(/: (\w+) made up (\d+)% of all units sold\.$/))) return Math.round((v[m[1]] / total) * 100) === n(m[2]);
+      throw new Error(`unparsed ${line}`);
+    });
+    expect(ok.filter((x) => !x).length).toBe(1);
+    expect(one(g.key.parts[0])).toBe(ok.indexOf(false));
+    const sorted = b.values.slice().sort((x, y) => y - x);
+    const overstated = /more than double/.test(b.title) && sorted[0] < 2 * sorted[1];
+    expect(one(g.key.parts[1])).toBe(overstated ? 1 : 0);
+  },
+  'evidence-market': (g: GenOut) => {
+    const k = g.key.parts[0]; if (k.t !== 'market') throw new Error('key');
+    const m = g.parts[0].market!;
+    const ruled = new Set(m.clues.map((c) => MARKET_CAUSES.find((x) => x.rules === c.text)?.cause).filter(Boolean));
+    const left = m.causes.map((c, i) => (ruled.has(c) ? -1 : i)).filter((i) => i >= 0);
+    expect(left).toEqual([k.a]);
+    expect(MARKET_USELESS).toContain(m.clues[k.useless].text);
+    expect(m.clues[k.useless].cost).toBe(Math.max(...m.clues.map((c) => c.cost)));
+  },
+  'parallel-lanes': (g: GenOut) => {
+    const L = g.parts[0].lanes!;
+    const k = g.key.parts[0];
+    if (k.t !== 'lanes') throw new Error('expected lanes');
+    const idx = (n: string) => L.lanes.findIndex((l) => l.name === n);
+    const val: (number | string | string[])[] = L.lanes.map((l) => (l.kind === 'num' ? Number(l.start) : l.kind === 'str' ? l.start.replace(/"/g, '') : l.start.replace(/[[\]\s]/g, '').split('')));
+    const show = (i: number) => (L.lanes[i].kind === 'seq' ? (val[i] as string[]).join('') : String(val[i]));
+    const seen: string[][] = [];
+    for (const st of L.steps) {
+      const m = /^([A-D]) ← (.*)$/.exec(st.text)!;
+      const i = idx(m[1]);
+      expect(i).toBe(st.lane);
+      const rhs = m[2];
+      let mm: RegExpExecArray | null;
+      if ((mm = /^([A-D]) ([+−×÷]) (\d+)$/.exec(rhs))) {
+        const x = val[i] as number, y = Number(mm[3]);
+        val[i] = mm[2] === '+' ? x + y : mm[2] === '−' ? x - y : mm[2] === '×' ? x * y : x / y;
+        if (mm[2] === '÷') expect(Number.isInteger(val[i])).toBe(true);
+      } else if ((mm = /^([A-D]) \+ ([A-D])$/.exec(rhs))) val[i] = (val[i] as number) + (val[idx(mm[2])] as number);
+      else if ((mm = /^[A-D] \+ "([a-z]+)"$/.exec(rhs))) val[i] = (val[i] as string) + mm[1];
+      else if ((mm = /^"([a-z]+)" \+ [A-D]$/.exec(rhs))) val[i] = mm[1] + (val[i] as string);
+      else if (/without its last letter$/.test(rhs)) val[i] = (val[i] as string).slice(0, -1);
+      else if (/reversed$/.test(rhs)) val[i] = [...(val[i] as string)].reverse().join('');
+      else if (/^drop the first item of/.test(rhs)) val[i] = (val[i] as string[]).slice(1);
+      else if ((mm = /^add ([A-Z]) to the end of/.exec(rhs))) val[i] = [...(val[i] as string[]), mm[1]];
+      else throw new Error(`unparsed step ${st.text}`);
+      seen.push(L.lanes.map((_, j) => show(j)));
+    }
+    expect(k.finals).toEqual(L.lanes.map((_, j) => show(j)));
+    L.probes.forEach((p, n) => expect(k.probes[n]).toBe(seen[p.after][p.lane]));
+    const when = k.order.map((si) => L.steps.findIndex((st) => st.text === L.orderSegs[si]));
+    expect(when.every((w, i) => w >= 0 && (i === 0 || w > when[i - 1]))).toBe(true);
+    expect(new Set(L.orderSegs).size).toBe(L.orderSegs.length);
+  },
+  'pressure-ladder': (g: GenOut) => {
+    const pause = g.parts.findIndex((p) => p.ui === 'pause');
+    expect(g.key.parts[pause]).toEqual({ t: 'none' });
+    g.parts.forEach((p, i) => {
+      if (p.ui !== 'direction') return;
+      const mid = p.direction!.tokens[2].t === '<' ? 'L' : 'R';
+      expect(g.key.parts[i]).toEqual({ t: 'dir', a: mid });
+      if (i > pause) expect(p.windowMs!).toBeLessThan(g.parts[0].windowMs!);
+    });
+  },
+} as Record<string, Check>);
+
+describe('cube nets', () => {
+  it('the fold check accepts all 11 nets and rejects non-nets', () => {
+    for (const a of NET_ART) expect(foldsToCube(art(a))).toBe(true);
+    for (const a of ['###|###', '####|##..', '#####|#....', '##|##|##', '###.|.###']) expect(foldsToCube(art(a))).toBe(false);
+  });
+});
+
 describe('generators', () => {
   it('every registered game has an independent checker', () => {
     expect(GAMES.map((g) => g.id).filter((id) => !CHECKS[id])).toEqual([]);
@@ -392,7 +629,7 @@ describe('generators', () => {
     it(`${game.id}: answers verified across seeds and levels`, () => {
       const n = Math.max(40, Math.floor(SEEDS * (SLOW[game.id] ?? 1)));
       for (let s = 0; s < n; s++) {
-        const level = ((s % 4) + 1) as Level;
+        const level = ((s % 10) + 1) as Level;
         const seed = `test/${game.id}/${s}`;
         const g = game.generate(new Rng(seed), level);
         structural(g);

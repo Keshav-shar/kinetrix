@@ -1,13 +1,25 @@
 // Stimulation phases, comfort settings and optional sound.
 // The app controls colour, motion, sound and pacing; it can't measure or set anyone's brain chemistry.
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { Phase } from '@engine/types.ts';
-import type { Settings } from './api.ts';
+import type { BlockKind, Phase } from '@engine/types.ts';
+import type { AudioSection, Settings } from './api.ts';
+import { playMode, setLevel, setVolume } from './audio.ts';
+
+/** Which audio setting a block uses. Fade keeps the lively sound and turns it down; Close is silent. */
+export function audioSection(kind: BlockKind | null): AudioSection | null {
+  if (!kind || kind === 'close' || kind === 'review' || kind === 'fade') return null;
+  if (kind === 'ignite') return 'ignite';
+  if (kind === 'engage' || kind === 'dual') return 'engage';
+  return 'quiet';
+}
 
 interface ComfortCtx {
   settings: Settings;
   phase: Phase | 'home';
   setPhase: (p: Phase | 'home') => void;
+  /** The running block's kind, which picks the section audio. */
+  blockKind: BlockKind | null;
+  setBlockKind: (k: BlockKind | null) => void;
   /** Fade progress 0..1 inside S1; drives the stepwise removal of sound, motion, colour, live score. */
   fade: number;
   setFade: (f: number) => void;
@@ -22,6 +34,7 @@ export const useComfort = () => useContext(Ctx)!;
 export function ComfortProvider({ settings, children }: { settings: Settings; children: ReactNode }) {
   const [phase, setPhase] = useState<Phase | 'home'>('home');
   const [fade, setFade] = useState(0);
+  const [blockKind, setBlockKind] = useState<BlockKind | null>(null);
   const prefersReduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Fade in steps: sounds first, then motion, then colour, then live score.
@@ -39,7 +52,18 @@ export function ComfortProvider({ settings, children }: { settings: Settings; ch
     root.style.setProperty('--font-scale', String(settings.fontScale ?? 1));
   }, [phase, motionOn, sat, settings.highContrast, settings.fontScale]);
 
-  const value = useMemo(() => ({ settings, phase, setPhase, fade, setFade, soundOn, motionOn, liveScore }), [settings, phase, fade, soundOn, motionOn, liveScore]);
+  // Section audio: opt-in per section. Across the Fade block the lively sound is turned down
+  // in steps; the quiet section's own choice (silence by default) starts with the next block.
+  const audio = settings.audio;
+  useEffect(() => { setVolume(audio?.volume ?? 0.5); }, [audio?.volume]);
+  useEffect(() => {
+    if (blockKind === 'fade') { setLevel(1 - Math.min(1, Math.ceil(fade * 4) / 4)); return; }
+    const sec = audioSection(blockKind);
+    setLevel(1);
+    playMode(sec ? audio?.[sec] ?? 'none' : 'none');
+  }, [blockKind, fade, audio?.ignite, audio?.engage, audio?.quiet]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const value = useMemo(() => ({ settings, phase, setPhase, blockKind, setBlockKind, fade, setFade, soundOn, motionOn, liveScore }), [settings, phase, blockKind, fade, soundOn, motionOn, liveScore]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

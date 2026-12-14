@@ -14,6 +14,8 @@ export function About() {
         <li>If a block goes well below your usual level, Kinetrix offers to stop.</li>
         <li>If several sessions in a row feel heavy, it suggests lighter days or a break.</li>
         <li>No flashing above 3 times a second. Sound is optional; reduced motion is respected.</li>
+        <li>Background audio is off unless you choose it, per section. Focus sounds and binaural beats have no proven effect on focus.</li>
+        <li>Each problem style runs as one set that gets harder item by item. Two misses in a row step back to where the first miss happened, and never lower. Levels are tuning rules, not brain measurements.</li>
         <li>Stop for headache, eye strain, rising frustration or a sharp unusual drop. If dread or sleep trouble persists, take a break. These rules can't guarantee that burnout won't happen.</li>
       </ul>
       <h2>Evidence, honestly</h2>
@@ -27,7 +29,7 @@ export function About() {
       </ul>
       <p>Number patterns and logic items are pattern practice, not an IQ booster. Skill areas are broad labels, not brain regions that scores can measure.</p>
       <h2>Your data</h2>
-      <p>Kept: your email (for sign-in, held by the auth provider), a public handle, settings, and one short summary per session (points, accuracy per skill area, strain and mood ratings) for 180 days, then monthly averages. Not kept: raw answers. They're scored and discarded when you finish. You can delete everything from Settings.</p>
+      <p>Kept: your email (for sign-in, held by the auth provider), a public handle, settings, and one short summary per session (points, accuracy per skill area, strain and mood ratings) for 180 days, then monthly averages. Section scores are kept for your latest quiz only and replaced by the next one. Not kept: raw answers. They're scored and discarded when you finish. You can delete everything from Settings.</p>
       <h2>Body support</h2>
       <p>Regular sleep matters more than any session; don't trade sleep for training. If it's safe for you, comfortable physical activity separately from sessions is a good idea.</p>
     </main>

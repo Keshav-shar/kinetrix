@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { AppConfig, ItemResponse, PublicItem, SessionPublic } from '../supabase/functions/_shared/engine/index.ts';
+import type { AppConfig, BlockPublic, ItemResponse, PublicItem, SessionPublic } from '../supabase/functions/_shared/engine/index.ts';
 import { finishQuiz, QuizError, quizStatus, startQuiz, submitBlock } from '../supabase/functions/_shared/service/quiz.ts';
-import { MemoryStore } from './memoryStore.ts';
+import { MemoryStore, perfectValue, playSets } from './memoryStore.ts';
 import { loadContent } from '../tools/content.ts';
 
 const cfg: AppConfig = { quizUtcTime: '14:30', startWindowMin: 60, graceMin: 5, launchDate: '2026-11-02' };
@@ -20,6 +20,11 @@ function setup() {
 /** Answer with some made-up values (shape only). */
 function blankResponses(items: PublicItem[]): Record<string, ItemResponse> {
   return Object.fromEntries(items.map((it) => [it.id, { v: it.parts.map(() => 0), rt: it.parts.map(() => 600) }]));
+}
+
+/** Made-up answers to fixed items, plus every set played (wrongly) on the ladder. */
+function blankBlock(b: BlockPublic, start: Record<string, number>, cap: number): Record<string, ItemResponse> {
+  return { ...blankResponses(b.items), ...playSets(b, start, cap, false) };
 }
 
 async function expectCode(p: Promise<unknown>, code: string) {
@@ -69,7 +74,7 @@ describe('quiz flow', () => {
     for (const b of s.session.blocks) {
       if (b.kind === 'close') break;
       t += b.minutes * 60_000 * 0.8;
-      const r = await submitBlock(store, new Date(t), 'u1', { date: MON, blockIdx: b.idx, responses: blankResponses(b.items) });
+      const r = await submitBlock(store, new Date(t), 'u1', { date: MON, blockIdx: b.idx, responses: blankBlock(b, s.ladderStart, s.ladderCap) });
       expect(r.nextIdx).toBe(b.idx + 1);
       expect(JSON.stringify(r)).not.toMatch(FORBIDDEN);
     }
@@ -94,11 +99,13 @@ describe('quiz flow', () => {
       const responses = Object.fromEntries(b.items.map((it) => {
         const k = keys.keys[it.id];
         return [it.id, {
-          v: k.parts.map((p) => (p.t === 'wait' ? (p.goAt === null ? null : p.goAt + 50) : p.t === 'stream' ? p.targets : p.a)),
+          v: k.parts.map(perfectValue),
           iv: k.interrupt && k.interrupt.t === 'one' ? k.interrupt.a : undefined, irt: 2000,
-          rt: it.parts.map(() => 500), conf: it.parts.map(() => 1),
+          ivs: k.interrupts?.map((x) => (x.t === 'one' ? x.a : undefined)), irts: k.interrupts?.map(() => 2000),
+          rt: it.parts.map(() => 500),
         }];
       }));
+      Object.assign(responses, playSets(b, s.ladderStart, s.ladderCap, true));
       t += b.minutes * 60_000 * 0.5;
       await submitBlock(store, new Date(t), 'u1', { date: MON, blockIdx: b.idx, responses });
     }
@@ -107,10 +114,57 @@ describe('quiz flow', () => {
     expect(fin.flagged).toBe(false);
   });
 
+  it('section scores: add up to the result, count failed items, and only the latest quiz is kept', async () => {
+    const play = async (date: string, now: Date, upTo: number) => {
+      const s = await startQuiz(store, now, SECRET, 'u1', { mode: 20 });
+      for (const b of s.session.blocks.slice(0, upTo)) {
+        if (b.kind === 'close' || b.kind === 'review') break;
+        await submitBlock(store, new Date(now.getTime() + 60_000), 'u1', { date, blockIdx: b.idx, responses: { ...blankResponses(b.items), ...playSets(b, s.ladderStart, s.ladderCap, (pos) => pos % 2 === 0) } });
+      }
+      return finishQuiz(store, 'u1', { date });
+    };
+    const fin = await play(MON, open, 99);
+    const first = store.latestSections.get('u1')!;
+    expect(first.date).toBe(MON);
+    expect(first.sections.length).toBeGreaterThan(1);
+    expect(first.sections.reduce((t, x) => t + x.points, 0)).toBe(fin.norm);
+    expect(first.sections.reduce((t, x) => t + x.max, 0)).toBe(667);
+    expect(first.sections.some((x) => x.failed > 0)).toBe(true);
+    for (const x of first.sections) {
+      expect(x.failed).toBeLessThanOrEqual(x.answered);
+      expect(x.answered).toBeLessThanOrEqual(x.total);
+    }
+    expect(JSON.stringify(first.sections).length).toBeLessThan(2048);
+
+    // a later quiz replaces it, even when ended after one block; unplayed sections stay listed at zero
+    const fin2 = await play('2026-12-01', at('2026-12-01T14:35:00Z'), 1);
+    expect(store.latestSections.size).toBe(1);
+    const second = store.latestSections.get('u1')!;
+    expect(second.date).toBe('2026-12-01');
+    expect(second.sections.reduce((t, x) => t + x.points, 0)).toBe(fin2.norm);
+    expect(second.sections.some((x) => x.acc === null && x.points === 0)).toBe(true);
+
+    // an older quiz finished late never overwrites the newer one
+    await store.replaceLatestSections('u1', MON, first.sections);
+    expect(store.latestSections.get('u1')!.date).toBe('2026-12-01');
+  });
+
+  it('a failure saving section detail does not block finishing', async () => {
+    await startQuiz(store, open, SECRET, 'u1', { mode: 20 });
+    store.replaceLatestSections = async () => { throw new Error('no table'); };
+    await finishQuiz(store, 'u1', { date: MON, endedEarly: true });
+    expect(store.results.size).toBe(1);
+    expect(store.attempts.size).toBe(0);
+  });
+
   it('late blocks flag the session; after the deadline submits are refused', async () => {
     const s = await startQuiz(store, open, SECRET, 'u1', { mode: 20 });
     await submitBlock(store, new Date(open.getTime() + 15 * 60_000), 'u1', { date: MON, blockIdx: 0, responses: blankResponses(s.session.blocks[0].items) });
-    await expectCode(submitBlock(store, new Date(open.getTime() + 26 * 60_000), 'u1', { date: MON, blockIdx: 1, responses: {} }), 'expired');
+    // the deadline is 20 min + grace + the how-to card allowance
+    const allowance = Date.parse(s.deadline) - open.getTime() - 25 * 60_000;
+    expect(allowance).toBeGreaterThan(0);
+    expect(allowance).toBeLessThanOrEqual(6 * 60_000);
+    await expectCode(submitBlock(store, new Date(Date.parse(s.deadline) + 60_000), 'u1', { date: MON, blockIdx: 1, responses: {} }), 'expired');
     const fin = await finishQuiz(store, 'u1', { date: MON, endedEarly: true });
     expect(fin.flagged).toBe(true);
     expect(fin.endedEarly).toBe(true);
@@ -124,7 +178,39 @@ describe('quiz flow', () => {
     expect(store.results.get(`u1|${MON}`)!.strain).toBe(4);
   });
 
-  it('tired check-in skips the unscored Ignite block', async () => {
+  it('problem sets: levels must follow the ladder; working levels carry to the next session', async () => {
+    const s = await startQuiz(store, open, SECRET, 'u1', { mode: 30 });
+    const ignite = s.session.blocks[0];
+    expect(ignite.kind).toBe('ignite');
+    expect(ignite.sets!.length).toBeGreaterThan(0);
+    expect(Object.values(s.ladderStart).every((d) => d === 4)).toBe(true); // no history: a solid start, not level 1
+    // tampered: claim a higher level than the ladder allows
+    const honest = playSets(ignite, s.ladderStart, s.ladderCap, true);
+    const first = Object.keys(honest)[0];
+    const forged = { ...honest, [first]: { ...honest[first], lv: 9 } };
+    await submitBlock(store, new Date(open.getTime() + 2 * 60_000), 'u1', { date: MON, blockIdx: 0, responses: forged });
+    const st = store.attempts.get(`u1|${MON}`)!.state;
+    expect(st.summaries[0].tampered).toBe(true);
+    expect(st.summaries[0].points).toBe(0);
+  });
+
+  it('honest perfect sets climb; the next session starts each game higher', async () => {
+    const s = await startQuiz(store, open, SECRET, 'u1', { mode: 30 });
+    const ignite = s.session.blocks[0];
+    const r = playSets(ignite, s.ladderStart, s.ladderCap, true);
+    const levels = Object.values(r).map((x) => x.lv!);
+    expect(Math.max(...levels)).toBeGreaterThan(4);
+    await submitBlock(store, new Date(open.getTime() + 2 * 60_000), 'u1', { date: MON, blockIdx: 0, responses: r });
+    const sum = store.attempts.get(`u1|${MON}`)!.state.summaries[0];
+    expect(sum.tampered).toBeFalsy();
+    expect(sum.points).toBeCloseTo(sum.max, 6);
+    expect(sum.answered).toBe(Object.keys(r).length); // max counts only played items
+    await finishQuiz(store, 'u1', { date: MON, endedEarly: true });
+    const games = store.profiles.get('u1')!.levels.games!;
+    for (const set of ignite.sets!) expect(games[set.game].work).toBeGreaterThan(4);
+  });
+
+  it('tired check-in skips the Ignite block', async () => {
     const s = await startQuiz(store, open, SECRET, 'u1', { mode: 30, checkIn: { sleep: 1, energy: 2, mood: 2 } });
     expect(s.skipIgnite).toBe(true);
     expect(s.advice).toMatch(/Lighter day/);
@@ -137,7 +223,7 @@ describe('quiz flow', () => {
     for (const b of s.session.blocks) {
       if (b.kind === 'close') break;
       t += b.minutes * 60_000 * 0.5;
-      await submitBlock(store, new Date(t), 'u1', { date: MON, blockIdx: b.idx, responses: blankResponses(b.items) });
+      await submitBlock(store, new Date(t), 'u1', { date: MON, blockIdx: b.idx, responses: blankBlock(b, s.ladderStart, s.ladderCap) });
     }
     await finishQuiz(store, 'u1', { date: MON });
     expect(store.reviews.length).toBeGreaterThan(0);

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addDays, composeDaily, LONG_TEXT_WORDS, PHASE_OF, rotationWeekFor, scoreBlock, sessionTypeFor, stageWords,
+  addDays, composeDaily, GAME_BY_ID, LONG_TEXT_WORDS, PHASE_OF, rotationWeekFor, scoreBlock, sessionTypeFor, stageWords,
   type AppConfig, type Mode, type PublicItem,
 } from '../supabase/functions/_shared/engine/index.ts';
 import { loadContent } from '../tools/content.ts';
+import { perfectValue } from './memoryStore.ts';
 
 const cfg: AppConfig = { quizUtcTime: '14:30', startWindowMin: 60, graceMin: 5, launchDate: '2026-11-02' };
 const curated = loadContent().map((x) => x.item);
@@ -40,12 +41,17 @@ describe('composer', () => {
             if (b.phase !== 'S0') expect(stageWords(it)).toBeLessThanOrEqual(LONG_TEXT_WORDS);
             if (it.clientKey) expect(b.kind === 'ignite' || ['silent-rule'].includes(it.game) || !b.scored).toBe(true);
           }
-          const est = b.items.reduce((s, it) => s + it.estSec, 0);
-          if (b.items.length) {
-            expect(est).toBeLessThanOrEqual(b.minutes * 60 * 1.6);
+          const est = b.items.reduce((s, it) => s + it.estSec, 0) + (b.sets ?? []).reduce((s, st) => s + st.maxItems * st.estSec, 0);
+          if (b.items.length || b.sets?.length) {
+            expect(est).toBeLessThanOrEqual(b.minutes * 60 * 1.8);
             expect(est).toBeGreaterThanOrEqual(b.minutes * 60 * 0.5);
           }
-          if (['ignite', 'engage', 'dual', 'planning', 'calibration', 'endurance'].includes(b.kind)) expect(b.items.length).toBeGreaterThan(0);
+          for (const st of b.sets ?? []) {
+            expect(st.maxItems).toBeGreaterThanOrEqual(2);
+            expect(st.maxItems).toBeLessThanOrEqual(30);
+          }
+          if (['ignite', 'engage', 'dual', 'planning', 'compute', 'endurance'].includes(b.kind)) expect(b.items.length + (b.sets?.length ?? 0)).toBeGreaterThan(0);
+          if (['ignite', 'engage', 'dual', 'compute'].includes(b.kind)) expect(b.sets?.length ?? 0).toBeGreaterThan(0);
         }
         // keys exist for every public item
         q.keys[mode].blocks.forEach((k, i) => {
@@ -68,9 +74,26 @@ describe('composer', () => {
     const deep = mon.public[20].blocks.find((b) => b.kind === 'deep')!;
     expect(deep.items[0].game).toBe('wiki-recall');
     const wed = composeDaily({ date: week[2], seed: 'w', cfg, curated });
-    expect(wed.public[30].blocks[0].items[0].game).toBe('signalled-switch');
+    expect(wed.public[30].blocks[0].sets![0].game).toBe('signalled-switch');
     const dual = wed.public[30].blocks.find((b) => b.kind === 'dual')!;
-    expect(dual.items[0].game).toBe('register-machine'); // single-task baseline first
+    expect(dual.sets![0].game).toBe('register-machine'); // single-task baseline first
+    expect(dual.sets![1].game).toBe('parallel-lanes');
+    expect(dual.sets!.map((s) => s.game)).not.toContain('three-timers');
+  });
+
+  it('a problem style never repeats within a session, and retired or calibration styles never appear', () => {
+    for (let i = 0; i < 40; i++) {
+      const q = composeDaily({ date: addDays(week[0], i), seed: `rep/${i}`, cfg, curated });
+      for (const mode of [20, 30] as Mode[]) {
+        const games = q.public[mode].blocks.filter((b) => b.kind !== 'due').flatMap((b) => [
+          ...(b.sets ?? []).map((s) => s.game),
+          ...b.items.filter((it) => GAME_BY_ID[it.game]).map((it) => it.game),
+        ]);
+        expect(new Set(games).size).toBe(games.length);
+        for (const g of games) expect(GAME_BY_ID[g].retired).toBeFalsy();
+        expect(q.public[mode].blocks.map((b) => b.kind as string)).not.toContain('calibration');
+      }
+    }
   });
 
   it('shuffled curated keys still score a perfect answer as correct', () => {
@@ -78,28 +101,20 @@ describe('composer', () => {
     for (const mode of [20, 30] as Mode[]) q.public[mode].blocks.forEach((b, i) => {
       const keys = q.keys[mode].blocks[i];
       const responses = Object.fromEntries(b.items.map((it) => [it.id, {
-        v: keys.keys[it.id].parts.map((k) => {
-          switch (k.t) {
-            case 'one': case 'order': case 'tags': case 'set': case 'sort': return k.a;
-            case 'num': return k.a;
-            case 'dir': return k.a;
-            case 'wait': return k.goAt === null ? null : k.goAt + 100;
-            case 'stream': return k.targets;
-            case 'words': return k.a;
-          }
-        }),
+        v: keys.keys[it.id].parts.map(perfectValue),
         iv: keys.keys[it.id].interrupt?.t === 'one' ? (keys.keys[it.id].interrupt as { a: number }).a : undefined,
+        ivs: keys.keys[it.id].interrupts?.map((x) => (x.t === 'one' ? x.a : undefined)), irts: keys.keys[it.id].interrupts?.map(() => 1000),
         irt: 1000,
         rt: it.parts.map(() => 400),
-        conf: it.parts.map(() => 1),
       }]));
       const s = scoreBlock(b, keys, responses);
       expect(s.points).toBeCloseTo(s.max, 6);
     });
   });
 
-  it('baseline weeks cap levels at 3 and skip signature games', () => {
+  it('baseline weeks skip signature games in Engage', () => {
     const q = composeDaily({ date: '2026-11-05', seed: 'base', cfg, curated }); // Thursday, week 0
-    for (const b of q.public[30].blocks) for (const it of b.items) expect(it.level).toBeLessThanOrEqual(3);
+    const engage = q.public[30].blocks.find((b) => b.kind === 'engage')!;
+    for (const s of engage.sets ?? []) expect(GAME_BY_ID[s.game].signature).toBeFalsy();
   });
 });

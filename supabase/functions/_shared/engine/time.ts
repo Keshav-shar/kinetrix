@@ -17,8 +17,29 @@ export function startClosesAt(date: string, cfg: AppConfig): Date {
   return new Date(opensAt(date, cfg).getTime() + cfg.startWindowMin * 60_000);
 }
 
+// ---------- all-day mode (accessMode 'day') ----------
+// The quiz for date D can be started any time from local midnight to local midnight (offset dayOffsetMin).
+// The timed-window functions above and below are unchanged; they branch here only when all-day mode is on.
+export const isAllDay = (cfg: AppConfig) => cfg.accessMode === 'day';
+
+export function dayOpensAt(date: string, cfg: AppConfig): Date {
+  return new Date(Date.parse(`${date}T00:00:00Z`) - (cfg.dayOffsetMin ?? 0) * 60_000);
+}
+export function dayClosesAt(date: string, cfg: AppConfig): Date {
+  return new Date(dayOpensAt(date, cfg).getTime() + DAY_MS - 1);
+}
+/** The quiz day containing now (always open in all-day mode). */
+export function openDayDate(now: Date, cfg: AppConfig): string {
+  return utcDate(new Date(now.getTime() + (cfg.dayOffsetMin ?? 0) * 60_000));
+}
+/** Last moment a quiz for this date can be started, in either mode. */
+export function quizClosesAt(date: string, cfg: AppConfig): Date {
+  return isAllDay(cfg) ? dayClosesAt(date, cfg) : startClosesAt(date, cfg);
+}
+
 /** The quiz date a user can start right now, or null if no window is open. */
 export function openQuizDate(now: Date, cfg: AppConfig): string | null {
+  if (isAllDay(cfg)) return openDayDate(now, cfg);
   // a window can cross midnight UTC, so check today and yesterday
   for (const date of [utcDate(now), addDays(utcDate(now), -1)]) {
     if (now >= opensAt(date, cfg) && now <= startClosesAt(date, cfg)) return date;
@@ -28,6 +49,10 @@ export function openQuizDate(now: Date, cfg: AppConfig): string | null {
 
 /** Next opening at or after now (for the countdown). */
 export function nextOpening(now: Date, cfg: AppConfig): { date: string; at: Date } {
+  if (isAllDay(cfg)) { // the next quiz day starts at the coming local midnight
+    const next = addDays(openDayDate(now, cfg), 1);
+    return { date: next, at: dayOpensAt(next, cfg) };
+  }
   const open = openQuizDate(now, cfg);
   if (open) return { date: open, at: opensAt(open, cfg) };
   const today = utcDate(now);
@@ -35,14 +60,22 @@ export function nextOpening(now: Date, cfg: AppConfig): { date: string; at: Date
   return now < t ? { date: today, at: t } : { date: addDays(today, 1), at: opensAt(addDays(today, 1), cfg) };
 }
 
-export function sessionDeadline(startedAt: Date, mode: Mode, cfg: AppConfig): Date {
-  return new Date(startedAt.getTime() + (mode + cfg.graceMin) * 60_000);
+/** Minutes allowed for "how to play" cards (the client pauses the block clock while one is open):
+ *  half a minute per distinct game in blocks 0..uptoIdx, capped at 6. Derived from the session, not the client. */
+export function howToAllowanceMin(blocks: BlockPublic[], uptoIdx = blocks.length - 1): number {
+  const games = new Set<string>();
+  for (const b of blocks.slice(0, uptoIdx + 1)) for (const it of b.items ?? []) games.add(`${b.idx}/${it.game}`);
+  return Math.min(6, games.size * 0.5);
 }
 
-/** Latest acceptable submit time for block idx: start + minutes through that block + grace. */
+export function sessionDeadline(startedAt: Date, mode: Mode, cfg: AppConfig, blocks: BlockPublic[] = []): Date {
+  return new Date(startedAt.getTime() + (mode + cfg.graceMin + howToAllowanceMin(blocks)) * 60_000);
+}
+
+/** Latest acceptable submit time for block idx: start + minutes through that block + grace + how-to allowance. */
 export function blockDeadline(startedAt: Date, blocks: BlockPublic[], idx: number, cfg: AppConfig): Date {
   const mins = blocks.slice(0, idx + 1).reduce((s, b) => s + b.minutes, 0);
-  return new Date(startedAt.getTime() + (mins + cfg.graceMin) * 60_000);
+  return new Date(startedAt.getTime() + (mins + cfg.graceMin + howToAllowanceMin(blocks, idx)) * 60_000);
 }
 
 /** Monday of the ISO week containing date. */

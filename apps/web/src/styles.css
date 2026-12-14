@@ -246,7 +246,133 @@ fieldset.scale { border: 0; padding: 0; margin: 0.45rem 0; } fieldset.scale lege
 .table { width: 100%; border-collapse: collapse; font-size: 0.92rem; font-variant-numeric: tabular-nums; background: var(--surface); border: 1px solid var(--line); }
 .table th { font-family: var(--f-stencil); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.78rem; font-weight: 400; background: var(--ink); color: var(--bg); }
 .table th, .table td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid color-mix(in oklab, var(--line) 50%, transparent); }
+.table tfoot th, .table tfoot td { font-weight: 600; border-bottom: 0; border-top: 2px solid var(--line); }
+.table tfoot th { background: none; color: inherit; font-family: inherit; font-size: inherit; letter-spacing: 0; text-transform: none; }
+.table.sections td + td { white-space: nowrap; }
+@media (max-width: 34rem) { .table.sections .hint { display: block; } .table.sections th, .table.sections td { padding: 0.45rem 0.4rem; } .table.sections thead th { letter-spacing: 0.02em; } }
 .table tr.me { background: color-mix(in oklab, var(--gold) 30%, var(--surface)); font-weight: 600; }
 .danger { margin-top: 3rem; border-top: 2px dashed var(--line); display: grid; gap: 0.55rem; }
 .prose { background: color-mix(in oklab, var(--surface) 94%, transparent); padding-top: 1.25rem; padding-bottom: 3rem; border: 1px solid var(--line); margin-top: 1.25rem; }
 .prose li { margin: 0.35rem 0; }
+
+/* ---------- countdown: pixel digits in stepped paper cells ---------- */
+.countdown { margin: 0.6rem 0 0.9rem; }
+.cd-label { margin: 0 0 0.35rem; font-family: var(--f-pixel); text-transform: uppercase; letter-spacing: 0.08em; }
+.cd-digits, .cd-group { display: flex; align-items: flex-start; }
+.cd-sep { font-family: var(--f-pixnum); font-size: clamp(2.2rem, 9vw, 3.4rem); line-height: 1.15; padding: 0 0.15em; color: var(--hot); }
+.cd-cell {
+  display: grid; justify-items: center; min-width: 3.2ch; padding: 0.1rem 0.5rem 0.25rem;
+  background: var(--surface-2); border: 2px solid var(--line);
+  clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
+}
+.cd-cell b { font-family: var(--f-pixnum); font-weight: 400; font-size: clamp(2.2rem, 9vw, 3.4rem); line-height: 1.05; font-variant-numeric: tabular-nums; }
+.cd-cell i { font-style: normal; font-family: var(--f-pixel); font-size: 0.65rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); }
+
+/* ---------- opening animation (canvas), above the grain layer ---------- */
+/* Sits above the app but under the film grain (z 50), so its scene matches the real background exactly. */
+.splash { position: fixed; inset: 0; z-index: 40; cursor: pointer; background: var(--bg); }
+.splash::before { content: ""; position: absolute; inset: 0; background: var(--bg-art) center / cover no-repeat; opacity: var(--art); }
+.splash canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* don't show the finished scene for a moment before the opening starts */
+body:has(#root:empty)::before { opacity: 0; }
+
+/* ---------- how-to card ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.howto { display: grid; gap: 0.7rem; padding: 1rem 1.25rem 1.4rem; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--hard); }
+.howto h2 { margin: 0; font-size: 1.3rem; }
+.howto p { margin: 0; }
+.howto-example { display: grid; gap: 0.35rem; padding: 0.8rem 1rem; background: var(--surface-2); border-left: 4px solid var(--accent); }
+.howto-prompt { white-space: pre-wrap; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.95rem; }
+:root[data-phase="S0"] .howto, :root[data-phase="close"] .howto { box-shadow: none; }
+
+/* ---------- per-item time limit (lively blocks) ---------- */
+.head-right { display: flex; gap: 0.5rem; align-items: center; }
+.item-clock { font-family: var(--f-pixnum); font-size: 1.25rem; line-height: 1; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.item-clock.low { color: var(--hot); }
+.item-limit { height: 5px; background: color-mix(in oklab, var(--line) 30%, transparent); margin: 0.35rem 0 0.6rem; overflow: hidden; }
+.item-limit span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform 250ms linear; }
+:root[data-motion="off"] .item-limit span { transition: none; }
+
+/* ---------- stage table (matrix rows) ---------- */
+.stage-table { border-collapse: collapse; margin: 0.2rem 0 0.4rem; font-variant-numeric: tabular-nums; }
+.stage-table th, .stage-table td { border: 1px solid var(--line); padding: 0.4rem 0.9rem; text-align: center; }
+.stage-table thead th { font-family: var(--f-pixel); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); background: var(--surface-2); }
+.stage-table tbody th { font-weight: 500; color: var(--ink-2); font-size: 0.85rem; text-align: left; }
+.stage-table td { font-family: var(--f-pixnum); font-size: 1.8rem; line-height: 1.1; background: var(--surface); }
+.stage-table td.unknown { color: var(--hot); background: color-mix(in oklab, var(--surface) 80%, var(--gold)); font-weight: 700; }
+
+/* ---------- wiki rewrite ---------- */
+.rewrite-lines { display: grid; gap: 0.5rem; margin: 0; padding-left: 1.6rem; }
+.rewrite-lines textarea { width: 100%; font: inherit; line-height: 1.5; resize: vertical; }
+.rewrite-review { display: grid; gap: 0.4rem; padding: 0.8rem 1rem; background: var(--surface); border: 1px solid var(--line); }
+.rewrite-review p { margin: 0; }
+.rw-text { line-height: 1.9; }
+.hit-word { background: color-mix(in oklab, var(--ok) 22%, transparent); }
+.miss-word { text-decoration: underline dotted color-mix(in oklab, var(--hot) 80%, transparent); text-underline-offset: 3px; color: var(--ink-2); }
+
+/* ---------- Stage 3 games ---------- */
+.big-item { font-family: var(--f-pixnum); font-size: clamp(2.2rem, 8vw, 3.2rem); line-height: 1.1; text-align: center; padding: 0.4rem 0; font-variant-numeric: tabular-nums; }
+.big-item.small { font-size: 1.8rem; padding: 0; text-align: left; }
+.big-item.letter { color: var(--hot); font-size: clamp(3rem, 12vw, 4.5rem); }
+.gridview { display: grid; gap: 4px; max-width: 34rem; }
+.gcell { display: grid; place-items: center; min-height: 2.6rem; padding: 0.2rem; background: var(--surface); border: 1px solid var(--line); font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 1.15rem; box-shadow: none; color: var(--ink); }
+button.gcell:hover { background: var(--surface-2); }
+.blank-gap { min-height: 12rem; }
+.shape-target { padding: 0.6rem; border: 1px dashed var(--line); width: fit-content; }
+.shape-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: 0.6rem; }
+.shape-opt { display: grid; justify-items: center; gap: 0.4rem; min-height: 7rem; align-content: center; }
+.shape rect { fill: var(--accent); stroke: var(--ink); stroke-width: 1; }
+.span-grid { display: grid; gap: 6px; max-width: 18rem; }
+.span-cell { aspect-ratio: 1; min-height: 0; padding: 0; background: var(--surface-2); border: 1px solid var(--line); box-shadow: none; }
+.span-cell.lit { background: var(--gold); }
+.span-cell.tapped { background: color-mix(in oklab, var(--accent) 45%, var(--surface)); }
+.arena { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 60vh; background: var(--surface); border: 1px solid var(--line); overflow: hidden; touch-action: none; }
+.dot { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; padding: 0; min-height: 0; border-radius: 50%; background: var(--ink-2); border: 2px solid var(--ink); box-shadow: none; }
+.dot.flash { background: var(--gold); animation: blink 0.4s steps(2) infinite; }
+.dot.chosen { background: var(--accent); }
+.dot.target { background: var(--hot); width: 34px; height: 34px; margin: -17px 0 0 -17px; }
+@keyframes blink { 50% { opacity: 0.35; } }
+:root[data-motion="off"] .dot.flash { animation: none; outline: 4px solid var(--gold); }
+.eq-row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.storm-dot { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; padding: 0; min-height: 0; border-radius: 50%; border: 2px solid var(--ink); font-family: var(--f-pixnum); font-size: 1.4rem; color: #fff; box-shadow: none; }
+.storm-dot.col-blue { background: var(--c-blue); } .storm-dot.col-red { background: var(--c-red); } .storm-dot.col-green { background: var(--c-green); }
+.timer-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.timer-btn { display: grid; gap: 0.1rem; text-align: left; }
+.timer-btn.expired { border-color: var(--hot); color: var(--hot); }
+.timer-left { font-family: var(--f-pixnum); font-size: 1.1rem; }
+.market .points { font-family: var(--f-pixnum); font-size: 1.4rem; margin: 0; }
+.clues { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.4rem; }
+.clues p { margin: 0; padding: 0.5rem 0.7rem; background: var(--surface-2); border-left: 3px solid var(--accent); }
+.arena.eareye { aspect-ratio: 16 / 9; display: grid; place-items: center; }
+.ee-shape { width: 90px; height: 90px; background: var(--accent); border: 2px solid var(--ink); }
+.ee-shape.circle { border-radius: 50%; }
+.edge-num { position: absolute; font-family: var(--f-pixnum); font-size: 2rem; color: var(--hot); }
+.edge-num.tl { top: 6px; left: 10px; } .edge-num.tr { top: 6px; right: 10px; } .edge-num.bl { bottom: 6px; left: 10px; } .edge-num.br { bottom: 6px; right: 10px; }
+.faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.8rem; }
+.face-card { margin: 0; display: grid; justify-items: center; gap: 0.3rem; padding: 0.5rem; background: var(--surface); border: 1px solid var(--line); }
+.face-card figcaption { font-weight: 650; }
+.face-q { width: fit-content; padding: 0.4rem; background: var(--surface); border: 1px solid var(--line); }
+.bars { margin: 0; max-width: 26rem; }
+.bars-title { font-weight: 650; margin-bottom: 0.3rem; }
+.bars svg { width: 100%; height: auto; }
+.bars .bar { fill: var(--accent); }
+.bars .bar-val, .bars .bar-label { fill: var(--ink); font-size: 12px; font-family: var(--f-body); }
+.pause .breath { font-size: 1.4rem; }
+
+/* ---------- adaptive ladder marker ---------- */
+.lvl.trend-up { box-shadow: inset 0 -3px 0 var(--ok); }
+.lvl.trend-down { box-shadow: inset 0 -3px 0 var(--hot); }
+
+/* ---------- parallel lanes ---------- */
+.mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+.lane-tag { display: inline-block; min-width: 1.6em; text-align: center; font-weight: 700; color: var(--white); padding: 0 0.35em; margin-right: 0.45em; }
+.lane-0 { background: var(--c-blue); } .lane-1 { background: var(--c-red); } .lane-2 { background: var(--c-green); } .lane-3 { background: var(--c-amber); }
+.lane-starts { display: grid; gap: 0.4rem; list-style: none; padding: 0; }
+.lane-step { font-size: 1.6rem; padding: 1.5rem 0; text-align: center; }
+.lane-probe, .lane-finals { display: grid; gap: 0.6rem; }
+.lane-final { display: flex; align-items: center; gap: 0.5rem; }
+.lane-final input, .lane-probe input { font-size: 1.1rem; }
+
+/* ---------- section audio ---------- */
+.audio-chip { position: relative; }
+.audio-pop { position: absolute; right: 0; top: 2.2rem; z-index: 5; display: grid; gap: 0.3rem; min-width: 13rem; background: var(--surface); border: 2px solid var(--ink); padding: 0.5rem; text-transform: none; letter-spacing: 0; }

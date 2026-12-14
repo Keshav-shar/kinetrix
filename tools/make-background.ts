@@ -4,8 +4,9 @@
 // (3×5 pixel-font edge markings, Bayer-dithered bands, registration marks). Deterministic.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { LEAK, SCENE, SUN, sunCell } from '../apps/web/src/scene.ts';
 
-const W = 1600, H = 1000;
+const W = SCENE.w, H = SCENE.h;
 
 // 3×5 pixel font for film edge markings
 const FONT: Record<string, string[]> = {
@@ -93,18 +94,15 @@ function build(t: Theme): string {
   const band = [0, 1, 2, 3].map((i) => `<rect x="0" y="${bandY + i * 28}" width="${W}" height="28" fill="url(#d${i}-${t.name})" opacity="0.55"/>`).join('');
   // pixel "safelight" sun: a dithered circle top-right, made of squares
   let sun = '';
-  const cx = 1310, cy = 210, R = 120, px = 10;
+  const { x: cx, y: cy, r: R } = SUN, px = SCENE.cell;
   for (let y = -R; y <= R; y += px) for (let x = -R; x <= R; x += px) {
-    const d = Math.hypot(x, y) / R;
-    if (d > 1) continue;
-    const keep = ((x / px + y / px) & 1) === 0 || d < 0.55; // checker dither on the rim
-    if (keep) sun += `<rect x="${cx + x}" y="${cy + y}" width="${px - 1}" height="${px - 1}"/>`;
+    if (sunCell(x / px, y / px, ((x / px + y / px) & 1) === 0)) sun += `<rect x="${cx + x}" y="${cy + y}" width="${px - 1}" height="${px - 1}"/>`;
   }
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" width="${W}" height="${H}">
 <title>Kinetrix ${t.name} background: film strips, light leaks and pixel dither</title>
 <defs>
-  <radialGradient id="leakA-${t.name}" cx="0.85" cy="0.12" r="0.6"><stop offset="0" stop-color="${t.leakA}" stop-opacity="${t.leakOpacity}"/><stop offset="1" stop-color="${t.leakA}" stop-opacity="0"/></radialGradient>
+  <radialGradient id="leakA-${t.name}" cx="${LEAK.x}" cy="${LEAK.y}" r="${LEAK.r}"><stop offset="0" stop-color="${t.leakA}" stop-opacity="${t.leakOpacity}"/><stop offset="1" stop-color="${t.leakA}" stop-opacity="0"/></radialGradient>
   <radialGradient id="leakB-${t.name}" cx="0.05" cy="0.95" r="0.55"><stop offset="0" stop-color="${t.leakB}" stop-opacity="${t.leakOpacity}"/><stop offset="1" stop-color="${t.leakB}" stop-opacity="0"/></radialGradient>
   <linearGradient id="frame-${t.name}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${t.frameFill}"/><stop offset="0.55" stop-color="${t.frame}" stop-opacity="0.65"/><stop offset="1" stop-color="${t.frameFill}"/></linearGradient>
   <pattern id="halftone-${t.name}" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="2.2" fill="${t.ink}"/></pattern>

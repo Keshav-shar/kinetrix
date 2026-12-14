@@ -1,8 +1,8 @@
 // Store backed by Supabase Postgres (service role; RLS bypassed, so every query filters by user explicitly).
 // Deno only (imported by Edge Functions).
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
-import type { AppConfig, CuratedItem, DailyQuiz, Levels, Mode, ReviewEntry, SystemId } from './engine/index.ts';
-import { addDays } from './engine/index.ts';
+import type { AppConfig, CuratedItem, DailyQuiz, Levels, Mode, ReviewEntry, SectionScore, SystemId, WikiPassage } from './engine/index.ts';
+import { addDays, fetchWikiPassage } from './engine/index.ts';
 import type { Attempt, Profile, ResultRow, Store } from './service/quiz.ts';
 
 export function serviceClient(): SupabaseClient {
@@ -20,11 +20,16 @@ export class SupabaseStore implements Store {
   private cfg: AppConfig | null = null;
   constructor(private db: SupabaseClient) {}
 
+  fetchWiki(): Promise<WikiPassage | null> {
+    return fetchWikiPassage((url, init) => fetch(url, init));
+  }
+
   async getConfig(): Promise<AppConfig> {
     if (this.cfg) return this.cfg;
     const row = must(await this.db.from('app_config').select('*').eq('id', 1).single()) as Record<string, unknown>;
     this.cfg = {
       quizUtcTime: String(row.quiz_utc_time), startWindowMin: Number(row.start_window_min),
+      accessMode: row.access_mode === 'day' ? 'day' : 'window', dayOffsetMin: Number(row.day_offset_min ?? 0),
       graceMin: Number(row.grace_min), launchDate: String(row.launch_date),
     };
     return this.cfg;
@@ -109,6 +114,12 @@ export class SupabaseStore implements Store {
       user_id: r.userId, quiz_date: r.date, mode: r.mode, points: r.points, max_points: r.maxPoints, norm: r.norm,
       systems: r.systems, rt_diag: r.rtDiag, strain: r.strain, mood: r.mood, ended_early: r.endedEarly, flagged: r.flagged,
     }));
+  }
+
+  async replaceLatestSections(userId: string, date: string, sections: SectionScore[]) {
+    // drop the earlier quiz's row, then add this one; if a later quiz's row is still there, it stays
+    must(await this.db.from('latest_quiz_sections').delete().eq('user_id', userId).lt('quiz_date', date));
+    must(await this.db.from('latest_quiz_sections').upsert({ user_id: userId, quiz_date: date, sections }, { onConflict: 'user_id', ignoreDuplicates: true }));
   }
 
   async recentNorms(userId: string, n: number) {
